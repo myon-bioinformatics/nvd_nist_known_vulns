@@ -8,7 +8,7 @@
 
 [Icon](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/icon.png) · [Favicon](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/favicon.png)
 
-**Python compatibility:** supports Python 3.11+, declared in `pyproject.toml`; CI tests Python 3.11–3.14.
+**Python compatibility:** supports Python 3.11+, declared in `pyproject.toml`; CI tests Python 3.11–3.15.
 ✅ 3.12 confirmed by SHA comparison / 🧪 built and tested on the newest 3.x / ⭐ recommended: the newest 3.x.
 Single-file, Python-standard-library client for the NVD CVE API 2.0. It fetches vulnerabilities for CPE 2.3 names and emits deterministic JSON Lines suitable for CLI use, CI, offline processing, and cross-repository adapters.
 
