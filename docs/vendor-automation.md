@@ -10,11 +10,12 @@ lock plus exact vendor bytes as `vendor-snapshot`; every OS/Python job downloads
 that same snapshot, verifies it offline, then tests it. Upstream changes during
 the matrix cannot select different source commits.
 
-CI uses the shared stdlib tool at
-`1eda992aa6fa31a902e2c06428e53ab17e8fe3c1`. It checks the baseline copies,
-restores them from locked commits, and records the resulting snapshot in a
-separate Actions artifact used by that run, including when tests fail. The
-placement tool itself stays at its reviewed full SHA. Automatic upstream
+CI uses the shared stdlib tool from the parent repository's main branch.
+The `recreate` command checks the baseline copies, fetches every locked
+destination into empty staging, verifies the fetched bytes, then places them
+over the checkout copies. The resulting snapshot is recorded in a separate
+Actions artifact used by that run, including when tests fail. Source commits
+and byte digests remain fixed by the lock. Automatic upstream
 `promote` / `update` jobs are not part of this repository's CI.
 
 There is no manual step required for normal push/PR CI. An ALM agent can use the
@@ -22,10 +23,8 @@ same commands after checking out the pinned shared tool in `.vendor-sync-tools`:
 
 ```sh
 git clone https://github.com/myon-bioinformatics/myon-bioinformatics.git .vendor-sync-tools
-git -C .vendor-sync-tools checkout 1eda992aa6fa31a902e2c06428e53ab17e8fe3c1
-python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
-python -S .vendor-sync-tools/vendor_sync.py materialize --manifest vendor.lock.json
-python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
+git -C .vendor-sync-tools checkout --detach a449d116ce24b321e23ed0f27a36e032278c6d1d
+python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
 python -S -m unittest discover -s tests -v
 uv run --locked pytest tests
 ```
@@ -48,8 +47,7 @@ policies are unchanged.
 ## Lock-derived evidence staging
 
 Vendor artifact membership is derived exclusively by the parent
-`vendor_stage.py`, checked out with `vendor_sync.py` at full commit
-`1eda992aa6fa31a902e2c06428e53ab17e8fe3c1`. Workflow uploads point to its
+`vendor_stage.py`, checked out together with `vendor_sync.py`. Workflow uploads point to its
 generated directory; adding a locked source or LICENSE needs no upload path-list
 edit. Artifact names and repository-relative paths inside each artifact are
 preserved. `vendor-evidence.json` is additional metadata with byte hashes and

@@ -140,6 +140,10 @@ def test_public_vendor_ci_locked_without_repository_writes():
     assert jobs['test']['if'] == "needs.changes.outputs.product_changed == 'true'"
     assert not any('vendor_sync.py promote' in s.get('run', '') for steps in (resolve, test) for s in steps)
     assert not any('vendor_sync.py update' in s.get('run', '') for steps in (resolve, test) for s in steps)
+    commands = [s.get('run', '') for s in resolve]
+    assert [c for c in commands if 'vendor_sync.py' in c] == [
+        'python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json'
+    ]
     download = next(i for i,s in enumerate(test) if s.get('uses', '').startswith('actions/download-artifact@'))
     verify = next(i for i,s in enumerate(test) if s.get('name') == 'Verify resolved vendor snapshot')
     assert test[download]['with']['name'] == 'vendor-snapshot'
