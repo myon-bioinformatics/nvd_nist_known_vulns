@@ -77,10 +77,8 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(project["tool"]["uv"]["dependency-groups"]["dev"]["requires-python"], ">=3.11")
 
     def test_ci_sets_up_python_and_node_before_tests(self):
-        job = fleet.workflow_job(ROOT, "test", setup="astral-sh/setup-uv@",
+        job = fleet.workflow_job(ROOT, "test", node_floor=26, setup="astral-sh/setup-uv@",
                                  inputs=('python-version: "${{ matrix.python-version }}"', "activate-environment: true"))
-        self.assertIn("actions/setup-node@", job)
-        self.assertIn("node-version: '26'", job)
         self.assertLess(job.index("actions/setup-node@"), job.index("uv run --locked pytest"))
         self.assertIn("python -S vendor/gh_identity.py capabilities", job)
         self.assertNotIn("node_major=", job)
