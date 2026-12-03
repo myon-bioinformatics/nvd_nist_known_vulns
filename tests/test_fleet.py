@@ -70,7 +70,7 @@ class FleetTests(unittest.TestCase):
         fleet.check_actions(ROOT)  # every other action: full SHA with its version comment
 
     def test_project_and_lock_declare_python311_without_runtime_dependencies(self):
-        self.assertEqual(fleet.python_floor(ROOT)[0], "3.11")  # pyproject == uv.lock, runtime matrix starts there
+        self.assertEqual(fleet.python_floor(ROOT, workflow="ci.yml")[0], "3.11")  # pyproject == uv.lock, runtime matrix starts there
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["project"]["dependencies"], [])
         self.assertFalse(project["tool"]["uv"]["package"])
@@ -160,11 +160,13 @@ def test_public_vendor_ci_locked_without_repository_writes():
         assert all(s['with']['persist-credentials'] == 'false' for s in steps if s.get('uses','').startswith('actions/checkout@'))
     text = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
     assert not any(word in text for word in ('VENDOR_UPDATE_TOKEN', 'VENDOR_UPDATES_ENABLED', 'GH_TOKEN', 'git push', 'git commit', 'gh pr', 'continue-on-error', 'vendor-mode', 'vendor-promotion.json'))
-    runtime = (ROOT / '.github/workflows/runtime-compatibility.yml').read_text(encoding='utf-8')
+    assert not (ROOT / '.github/workflows/runtime-compatibility.yml').exists()
+    runtime = fleet.workflow_job(ROOT, 'runtime', 'ci.yml')
+    portability = fleet.workflow_job(ROOT, 'portability', 'ci.yml')
     assert 'python -S -m unittest discover -s tests -v' in text
     assert 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v' in runtime
     assert 'uv run --locked pytest' in text
-    assert 'uv run --locked pytest' in runtime
+    assert 'uv run --locked pytest' in portability
     assert 'python -m pytest' not in text
     assert 'python -m pytest' not in runtime
     project = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
@@ -175,7 +177,7 @@ def test_supported_runtime_versions_keep_existing_os_coverage():
     import yaml
 
     workflow = yaml.load(
-        (ROOT / '.github/workflows/runtime-compatibility.yml').read_text(encoding='utf-8'),
+        (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'),
         Loader=yaml.BaseLoader,
     )
     runtime = workflow['jobs']['runtime']
@@ -190,6 +192,17 @@ def test_supported_runtime_versions_keep_existing_os_coverage():
     assert runtime['steps'][-1]['run'] == 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v'
     assert 'continue-on-error' not in runtime
     assert workflow['jobs']['portability']['runs-on'] == '${{ matrix.os }}'
+    assert workflow['on']['schedule'] == [{'cron': '30 19 * * *'}]
+    jobs = workflow['jobs']
+    assert jobs['changes']['if'] == "github.event_name != 'schedule'"
+    assert "github.event_name != 'schedule'" in jobs['actionlint']['if']
+    assert jobs['python-result-parity']['if'] == "github.event_name == 'pull_request' || github.event_name == 'push'"
+    assert jobs['follow-main']['if'] == "github.event_name == 'schedule'"
+    assert jobs['follow-main']['permissions'] == {'contents': 'write'}
+    assert jobs['runtime-log-handoff']['needs'] == 'runtime'
+    assert jobs['runtime-log-handoff']['with']['log-only'] == 'true'
+    assert jobs['runtime-log-handoff']['with']['producer-failed'] == "${{ contains(needs.*.result, 'failure') }}"
+    assert jobs['runtime-log-handoff']['permissions'] == {'contents': 'read', 'actions': 'read'}
 
 
 # ── xprobe pytest adapter: native evidence (pytest lane; provenance is in SOURCES/ACCEPTED) ────────────────────
@@ -251,7 +264,7 @@ def test_cleanup(resource):
 
 class PortabilityFailureHandoffTests(unittest.TestCase):
     def test_portability_collector_keeps_real_report_scope(self):
-        job = fleet.workflow_job(ROOT, "portability-identity", "runtime-compatibility.yml")
+        job = fleet.workflow_job(ROOT, "portability-identity", "ci.yml")
         self.assertIn("needs: [runtime, portability]", job)
         self.assertIn("if: ${{ !cancelled() && github.event_name != 'pull_request' }}", job)
         self.assertIn("producer-failed: ${{ contains(needs.*.result, 'failure') }}", job)
