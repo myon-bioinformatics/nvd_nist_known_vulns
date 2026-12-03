@@ -3,6 +3,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "30 19 * * *"  # Existing follow-main schedule.
 permissions:
   contents: read
 concurrency:
@@ -176,8 +178,57 @@ jobs:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
 
+  portability:
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.product_changed == 'true' }}
+    name: Locked development (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            python: "3.11"
+          - os: macos-15-intel
+            python: "3.11"
+          - os: macos-latest
+            python: "3.15"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "latest"
+          python-version: "${{ matrix.python }}"
+          activate-environment: true
+          enable-cache: true
+          # Pull requests restore the cache and never write it; only main saves it.
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          prune-cache: true
+      - name: Exercise stdlib runtime before dependency sync
+        run: python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v
+      - name: Sync locked development environment
+        run: uv sync --locked --python "${{ matrix.python }}"
+      - name: Run portability tests with raw JUnit
+        env:
+          PYTHONPATH: build/shared
+        run: uv run --locked pytest -q --junitxml=reports/portability-${{ matrix.os }}.xml
+      - name: Preserve raw JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-portability-${{ matrix.os }}
+          path: reports/portability-${{ matrix.os }}.xml
+          if-no-files-found: error
+          retention-days: 14
+
   failure-identity:
-    needs: [changes, resolve-vendor, test, actionlint, python-result-parity]
+    needs: [changes, resolve-vendor, test, actionlint, python-result-parity, portability]
     if: ${{ !cancelled() && (needs.changes.outputs.product_changed == 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
       contents: read
@@ -186,6 +237,15 @@ jobs:
     with:
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.event.pull_request.head.sha || github.sha }}
-      expected-reports: '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml"]'
-      artifact-pattern: "junit-py*"
+      expected-reports: ${{ needs.portability.result == 'skipped' && '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml"]' || '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml","junit-portability-windows-latest/portability-windows-latest.xml","junit-portability-macos-15-intel/portability-macos-15-intel.xml","junit-portability-macos-latest/portability-macos-latest.xml"]' }}
+      artifact-pattern: "junit-*"
       output-artifact: "failure-identity"
+
+  follow-main:
+    if: github.event_name == 'schedule'
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-follow-main.yml@main
+    permissions:
+      contents: write
+    with:
+      node-version: "26"
+      check: uv run --locked pytest tests -q

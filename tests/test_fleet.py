@@ -70,7 +70,7 @@ class FleetTests(unittest.TestCase):
         fleet.check_actions(ROOT)  # every other action: full SHA with its version comment
 
     def test_project_and_lock_declare_python311_without_runtime_dependencies(self):
-        self.assertEqual(fleet.python_floor(ROOT)[0], "3.11")  # pyproject == uv.lock, runtime matrix starts there
+        self.assertEqual(fleet.python_floor(ROOT, job="test", workflow="ci.yml")[0], "3.11")  # pyproject == uv.lock, runtime matrix starts there
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["project"]["dependencies"], [])
         self.assertFalse(project["tool"]["uv"]["package"])
@@ -160,36 +160,34 @@ def test_public_vendor_ci_locked_without_repository_writes():
         assert all(s['with']['persist-credentials'] == 'false' for s in steps if s.get('uses','').startswith('actions/checkout@'))
     text = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
     assert not any(word in text for word in ('VENDOR_UPDATE_TOKEN', 'VENDOR_UPDATES_ENABLED', 'GH_TOKEN', 'git push', 'git commit', 'gh pr', 'continue-on-error', 'vendor-mode', 'vendor-promotion.json'))
-    runtime = (ROOT / '.github/workflows/runtime-compatibility.yml').read_text(encoding='utf-8')
-    assert 'python -S -m unittest discover -s tests -v' in text
-    assert 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v' in runtime
-    assert 'uv run --locked pytest' in text
-    assert 'uv run --locked pytest' in runtime
+    assert not (ROOT / '.github/workflows/runtime-compatibility.yml').exists()
+    assert 'python -S -m unittest discover -s tests -v' in fleet.workflow_job(ROOT, 'test')
+    portability = fleet.workflow_job(ROOT, 'portability')
+    assert 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v' in portability
+    assert 'uv run --locked pytest' in fleet.workflow_job(ROOT, 'test')
+    assert 'uv run --locked pytest' in portability
     assert 'python -m pytest' not in text
-    assert 'python -m pytest' not in runtime
     project = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
     assert 'pythonpath = ["."]' in project
 
 
 def test_supported_runtime_versions_keep_existing_os_coverage():
     import yaml
-
-    workflow = yaml.load(
-        (ROOT / '.github/workflows/runtime-compatibility.yml').read_text(encoding='utf-8'),
-        Loader=yaml.BaseLoader,
-    )
-    runtime = workflow['jobs']['runtime']
+    workflow = yaml.load((ROOT / '.github/workflows/ci.yml').read_text(), Loader=yaml.BaseLoader)
+    jobs = workflow['jobs']
+    assert jobs['test']['strategy']['matrix']['python-version'] == ['3.12', '3.15']
+    runtime = jobs['portability']
     assert runtime['runs-on'] == '${{ matrix.os }}'
-    assert runtime['strategy']['matrix'] == {
-        'os': ['ubuntu-latest'],
-        'python': ['3.11', '3.12', '3.13', '3.14'],
-        'include': '${{ github.event_name == \'pull_request\' && fromJSON(\'[]\') || fromJSON(\'[{"os":"windows-latest","python":"3.11"},{"os":"windows-latest","python":"3.14"},{"os":"macos-15-intel","python":"3.11"},{"os":"macos-latest","python":"3.14"}]\') }}',
-        'exclude': '${{ github.event_name == \'pull_request\' && fromJSON(\'[{"os":"ubuntu-latest","python":"3.11"},{"os":"ubuntu-latest","python":"3.12"},{"os":"ubuntu-latest","python":"3.13"}]\') || fromJSON(\'[]\') }}',
-    }
+    assert runtime['strategy']['matrix']['include'] == [
+        {'os': 'windows-latest', 'python': '3.11'},
+        {'os': 'macos-15-intel', 'python': '3.11'},
+        {'os': 'macos-latest', 'python': '3.15'}]
+    assert any(s.get('run') == 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v'
+               for s in runtime['steps'])
     assert workflow['permissions'] == {'contents': 'read'}
-    assert runtime['steps'][-1]['run'] == 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v'
-    assert 'continue-on-error' not in runtime
-    assert workflow['jobs']['portability']['runs-on'] == '${{ matrix.os }}'
+    assert workflow['on']['schedule'] == [{'cron': '30 19 * * *'}]
+    assert jobs['follow-main']['with']['check'] == 'uv run --locked pytest tests -q'
+    assert jobs['follow-main']['if'] == "github.event_name == 'schedule'"
 
 
 # ── xprobe pytest adapter: native evidence (pytest lane; provenance is in SOURCES/ACCEPTED) ────────────────────
@@ -251,9 +249,10 @@ def test_cleanup(resource):
 
 class PortabilityFailureHandoffTests(unittest.TestCase):
     def test_portability_collector_keeps_real_report_scope(self):
-        job = fleet.workflow_job(ROOT, "portability-identity", "runtime-compatibility.yml")
-        self.assertIn("needs: [runtime, portability]", job)
-        self.assertIn("if: ${{ !cancelled() && github.event_name != 'pull_request' }}", job)
+        job = fleet.workflow_job(ROOT, "failure-identity", "ci.yml")
+        self.assertIn("needs: [changes, resolve-vendor, test, actionlint, python-result-parity, portability]", job)
+        self.assertIn("needs.portability.result == 'skipped'", job)
+        self.assertIn("junit-portability-macos-15-intel/portability-macos-15-intel.xml", job)
         self.assertIn("producer-failed: ${{ contains(needs.*.result, 'failure') }}", job)
         self.assertIn("reusable-junit-identity.yml@main", job)
         self.assertIn("contents: read", job)
@@ -292,7 +291,7 @@ class SharedFailureHandoffTests(unittest.TestCase):
     def test_all_ci_prerequisites_reach_parent_collector(self):
         with self.subTest(collector="failure-identity"):
             job = fleet.workflow_job(ROOT, "failure-identity", "ci.yml")
-            self.assertIn("needs: [changes, resolve-vendor, test, actionlint, python-result-parity]", job)
+            self.assertIn("needs: [changes, resolve-vendor, test, actionlint, python-result-parity, portability]", job)
             self.assertIn("if: ${{ !cancelled() && (needs.changes.outputs.product_changed == 'true' || contains(needs.*.result, 'failure')) }}", job)
             self.assertIn("producer-failed: ${{ contains(needs.*.result, 'failure') }}", job)
             self.assertIn("reusable-junit-identity.yml@main", job)
@@ -313,4 +312,6 @@ def test_actionlint_is_consolidated_in_ci():
     primary = fleet.workflow_job(ROOT, "test", "ci.yml")
     assert 'python-version: ["3.12", "3.15"]' in primary
     collector = fleet.workflow_job(ROOT, "failure-identity", "ci.yml")
-    assert 'expected-reports: \'["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml"]\'' in collector
+    assert "needs.portability.result == 'skipped'" in collector
+    assert '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml"]' in collector
+    assert '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml","junit-portability-windows-latest/portability-windows-latest.xml","junit-portability-macos-15-intel/portability-macos-15-intel.xml","junit-portability-macos-latest/portability-macos-latest.xml"]' in collector
