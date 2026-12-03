@@ -292,10 +292,25 @@ class SharedFailureHandoffTests(unittest.TestCase):
     def test_all_ci_prerequisites_reach_parent_collector(self):
         with self.subTest(collector="failure-identity"):
             job = fleet.workflow_job(ROOT, "failure-identity", "ci.yml")
-            self.assertIn("needs: [changes, resolve-vendor, test]", job)
+            self.assertIn("needs: [changes, resolve-vendor, test, actionlint, python-result-parity]", job)
             self.assertIn("if: ${{ !cancelled() && (needs.changes.outputs.product_changed == 'true' || contains(needs.*.result, 'failure')) }}", job)
             self.assertIn("producer-failed: ${{ contains(needs.*.result, 'failure') }}", job)
             self.assertIn("reusable-junit-identity.yml@main", job)
             self.assertIn("contents: read", job)
             self.assertIn("actions: read", job)
             self.assertNotIn(": write", job)
+
+
+def test_actionlint_is_consolidated_in_ci():
+    assert not (ROOT / ".github/workflows/actionlint.yml").exists()
+    lint = fleet.workflow_job(ROOT, "actionlint", "ci.yml")
+    assert "needs: changes" in lint
+    assert "needs.changes.result != 'success'" in lint
+    assert "needs.changes.outputs.workflow_changed != 'false'" in lint
+    assert "reusable-actionlint.yml@main" in lint
+    assert "contents: read" in lint
+    assert ": write" not in lint
+    primary = fleet.workflow_job(ROOT, "test", "ci.yml")
+    assert 'python-version: ["3.12", "3.15"]' in primary
+    collector = fleet.workflow_job(ROOT, "failure-identity", "ci.yml")
+    assert 'expected-reports: \'["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml"]\'' in collector
