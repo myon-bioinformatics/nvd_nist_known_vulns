@@ -60,12 +60,7 @@ jobs:
           path: .vendor-sync-tools
           persist-credentials: false
       - name: Verify vendored bytes and fixed-commit placement
-        shell: bash
-        run: |
-          python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
-          rm vendor/xprobe_pytest.py vendor/xprobe-LICENSE
-          python -S .vendor-sync-tools/vendor_sync.py materialize --manifest vendor.lock.json
-          python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
+        run: python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
       - name: Stage canonical vendor evidence
         if: always()
         shell: bash
