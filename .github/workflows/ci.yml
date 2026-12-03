@@ -92,14 +92,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
-      - name: Require supported Node in parity CI
-        shell: bash
-        run: |
-          node_major=$(node -p "process.versions.node.split('.')[0]")
-          if [[ "$node_major" -lt 26 ]]; then
-            echo "node ${node_major} is older than 26" >&2
-            exit 1
-          fi
       - name: Install test-only dependencies
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
@@ -125,13 +117,10 @@ jobs:
       - name: Verify resolved vendor snapshot
         run: python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
       - name: Load verified vendored GHI (stdlib only)
-        run: python -S -c "import importlib.util; s=importlib.util.spec_from_file_location('enrolled_ghi','vendor/gh_identity.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); assert hasattr(m,'capabilities')"
+        run: python -S vendor/gh_identity.py capabilities
       - run: python -S -m py_compile nvd_nist_known_vulns.py
       - run: python -S -m unittest discover -s tests -v
 
-      - name: Sync locked development environment
-        shell: bash
-        run: uv sync --locked --python "$(python -c 'import sys; print(sys.executable)')"
       - name: Record native pytest outcomes and JUnit
         run: uv run --locked pytest tests -p vendor.xprobe_pytest --xprobe-jsonl=reports/pytest-events.jsonl --xprobe-repository=myon-bioinformatics/nvd_nist_known_vulns --junitxml=reports/pytest-${{ matrix.python-version }}.xml
       - name: Preserve native observations
@@ -172,6 +161,8 @@ jobs:
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
+    with:
+      enforce-rfp: true
 
   portability:
     needs: changes

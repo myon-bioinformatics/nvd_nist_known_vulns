@@ -77,9 +77,11 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(project["tool"]["uv"]["dependency-groups"]["dev"]["requires-python"], ">=3.11")
 
     def test_ci_sets_up_python_and_node_before_tests(self):
-        # The guard is run in bash; on Windows a bare "bash" is the WSL launcher, so that lane checks the setup only.
-        fleet.workflow_job(ROOT, "test", node_floor=None if os.name == "nt" else 26, setup="astral-sh/setup-uv@",
-                           inputs=('python-version: "${{ matrix.python-version }}"', "activate-environment: true"))
+        job = fleet.workflow_job(ROOT, "test", node_floor=26, setup="astral-sh/setup-uv@",
+                                 inputs=('python-version: "${{ matrix.python-version }}"', "activate-environment: true"))
+        self.assertLess(job.index("actions/setup-node@"), job.index("uv run --locked pytest"))
+        self.assertIn("python -S vendor/gh_identity.py capabilities", job)
+        self.assertNotIn("node_major=", job)
 
     def test_benchmark_parity_in_both_interpreter_modes(self):
         reference = "mock.patch.object(g['subprocess'], 'check_output', return_value=open(%r, 'rb').read()).start()\n" % str(ROOT / TOOL)
@@ -311,6 +313,7 @@ def test_actionlint_is_consolidated_in_ci():
     assert "needs.changes.result != 'success'" in lint
     assert "needs.changes.outputs.workflow_changed != 'false'" in lint
     assert "reusable-actionlint.yml@main" in lint
+    assert "enforce-rfp: true" in lint
     assert "contents: read" in lint
     assert ": write" not in lint
     primary = fleet.workflow_job(ROOT, "test", "ci.yml")
