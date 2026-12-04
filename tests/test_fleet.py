@@ -3,7 +3,6 @@
 Shared checks come from the parent's vendor/fleet_check.py; stdlib unittest, also under pytest.
 Plain test functions are collected by pytest only (the locked lane, with PyYAML); unittest runs the classes.
 """
-import importlib.util
 from pathlib import Path
 import json
 import os
@@ -13,19 +12,11 @@ import tomllib
 import unittest
 
 
-def load_vendored(name, relpath):
-    """Load a vendored file by path under a repo-unique name (cli_args README: Loading a vendored copy)."""
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / relpath)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
-    return sys.modules[name]
+from scripts.cli_support import ROOT, cli_args
 
 
-fleet = load_vendored("nvd_nist_known_vulns_fleet_check", "vendor/fleet_check.py")
+fleet = cli_args.load_vendored("nvd_nist_known_vulns_fleet_check", ROOT / "vendor/fleet_check.py")
 
-ROOT = fleet.repo_root(__file__)
 PARENT_WORKFLOW_PIN = "main"  # 🔁 own sources follow main (2026-11-28)
 XPROBE, GHI = "myon-bioinformatics/xprobe", "myon-bioinformatics/gh_identity"
 # Every locked row's origin; a row from these repositories that is not listed here fails.
@@ -196,6 +187,11 @@ def test_supported_runtime_versions_keep_existing_os_coverage():
     assert jobs['follow-main']['if'] == "github.event_name == 'schedule'"
 
 
+def test_locked_cli_provider_reuses_fleet_module():
+    assert Path(cli_args.__file__).resolve() == ROOT / "vendor/cli_args.py"
+    assert cli_args.load_vendored("nvd_nist_known_vulns_fleet_check", ROOT / "vendor/fleet_check.py") is fleet
+
+
 # ── xprobe pytest adapter: native evidence (pytest lane; provenance is in SOURCES/ACCEPTED) ────────────────────
 
 
@@ -221,18 +217,9 @@ def test_cleanup(resource):
     env = dict(os.environ, PYTHONPATH=str(ROOT), PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')
     env.pop('PYTEST_ADDOPTS', None)
     (tmp_path / "conftest.py").write_text(
-        "import importlib.util\nimport sys\nfrom pathlib import Path\n\n\n"
-        "def load_vendored(name, relpath):\n"
-        '    """Load a vendored file by path under a repo-unique name (cli_args README: Loading a vendored copy)."""\n'
-        "    if name not in sys.modules:\n"
-        "        spec = importlib.util.spec_from_file_location(name, Path(%r) / relpath)\n"
-        "        module = importlib.util.module_from_spec(spec)\n"
-        "        sys.modules[name] = module\n"
-        "        spec.loader.exec_module(module)\n"
-        "    return sys.modules[name]\n\n"
-        'load_vendored("nvd_nist_known_vulns_xprobe_pytest", "vendor/xprobe_pytest.py")\n'
-        'pytest_plugins = ["nvd_nist_known_vulns_xprobe_pytest"]\n'
-        % str(ROOT),
+        "from scripts.cli_support import ROOT, cli_args\n"
+        'cli_args.load_vendored("nvd_nist_known_vulns_xprobe_pytest", ROOT / "vendor/xprobe_pytest.py")\n'
+        'pytest_plugins = ["nvd_nist_known_vulns_xprobe_pytest"]\n',
         encoding="utf-8")
     result = subprocess.run(
         [sys.executable, '-m', 'pytest', '-c', os.devnull, '--rootdir=' + str(tmp_path),
