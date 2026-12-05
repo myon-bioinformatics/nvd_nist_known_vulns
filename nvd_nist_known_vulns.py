@@ -230,6 +230,8 @@ def _request_json(url: str, *, api_key: str | None = None, timeout: float = 30.0
             with urlopen(Request(url, headers=headers), timeout=timeout) as response:
                 return json.load(response)
         except HTTPError as exc:
+            # The response is no longer needed; release it before retry/backoff.
+            exc.close()
             retryable = exc.code in RETRYABLE_HTTP or (exc.code == 403 and not api_key)
             message = exc.headers.get("message") if exc.headers else None
             if retryable and attempt < retries:

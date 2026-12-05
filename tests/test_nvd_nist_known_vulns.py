@@ -289,15 +289,19 @@ class NvdClientTests(unittest.TestCase):
         for code in (403,500,502,503,504):
             headers=Message()
             error=HTTPError("https://example.invalid",code,"x",headers,None)
+            self.addCleanup(error.close)
             nvd._last_request_at=None
             with mock.patch.object(nvd,"urlopen",side_effect=[error,response({"ok":True})]) as opened, mock.patch.object(nvd.time,"sleep"), mock.patch.object(nvd.time,"monotonic",return_value=1.0):
                 self.assertTrue(nvd._request_json("https://example.invalid")["ok"]); self.assertEqual(opened.call_count,2)
+            self.assertTrue(error.closed)
 
     def test_retry_after_http_date_does_not_crash(self):
         headers=Message(); headers["Retry-After"]="Wed, 21 Oct 2015 07:28:00 GMT"
         error=HTTPError("https://example.invalid",429,"limited",headers,None)
+        self.addCleanup(error.close)
         with mock.patch.object(nvd,"urlopen",side_effect=[error,response({"ok":True})]), mock.patch.object(nvd.time,"sleep"), mock.patch.object(nvd.time,"monotonic",return_value=1.0):
             self.assertTrue(nvd._request_json("https://example.invalid")["ok"])
+        self.assertTrue(error.closed)
 
     def test_main_jsonl_and_exit_code(self):
         record=summary("日本語")
@@ -333,9 +337,11 @@ class NvdClientTests(unittest.TestCase):
 
     def test_authenticated_403_is_not_retried(self):
         headers=Message(); error=HTTPError("https://example.invalid",403,"forbidden",headers,None)
+        self.addCleanup(error.close)
         with mock.patch.object(nvd,"urlopen",side_effect=error) as opened, mock.patch.object(nvd.time,"sleep"), mock.patch.object(nvd.time,"monotonic",return_value=1.0):
             with self.assertRaises(RuntimeError): nvd._request_json("https://example.invalid",api_key="secret")
         self.assertEqual(opened.call_count,1)
+        self.assertTrue(error.closed)
 
     def test_retry_after_is_capped_at_sixty_seconds(self):
         self.assertEqual(nvd._retry_delay("3600",0),60.0)
