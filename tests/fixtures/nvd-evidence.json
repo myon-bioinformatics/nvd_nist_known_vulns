@@ -1,0 +1,99 @@
+{
+  "fixture": "Synthetic NVD API 2.0 pages for offline evidence-preservation tests; not live vulnerability data. All reference URLs use example.invalid and must never be fetched.",
+  "cpe_name": "cpe:2.3:a:example:demo:1.5:*:*:*:*:*:*:*",
+  "pages": [
+    {
+      "startIndex": 0,
+      "resultsPerPage": 1,
+      "totalResults": 2,
+      "vulnerabilities": [
+        {
+          "cve": {
+            "id": "CVE-SYNTHETIC-0002",
+            "sourceIdentifier": "fixture@example.invalid",
+            "descriptions": [
+              {"lang": "en", "value": "Synthetic evidence: 日本語\u2028line separator retained."}
+            ],
+            "references": [
+              {
+                "url": "https://example.invalid/advisories/shared",
+                "source": "author-a@example.invalid",
+                "tags": ["Vendor Advisory", "合成証跡"],
+                "x_reference": {"notes": ["順序\u2028保持"], "rank": 2}
+              },
+              {
+                "url": "https://example.invalid/advisories/shared",
+                "source": "author-b@example.invalid",
+                "tags": ["Third Party Advisory"],
+                "x_reference": {"notes": ["別の出典"], "rank": 1}
+              },
+              {
+                "url": "https://example.invalid/advisories/minimal",
+                "x_reference": [null, {"retained": true}]
+              }
+            ],
+            "configurations": [
+              {
+                "operator": "AND",
+                "negate": false,
+                "x_configuration": {"labels": ["親", "synthetic"]},
+                "nodes": [
+                  {
+                    "operator": "OR",
+                    "negate": true,
+                    "x_node": {"labels": ["子", "除外"]},
+                    "cpeMatch": [
+                      {
+                        "vulnerable": false,
+                        "criteria": "cpe:2.3:o:example:environment:*:*:*:*:*:*:*:*",
+                        "matchCriteriaId": "00000000-0000-4000-8000-000000000001",
+                        "versionStartIncluding": "1.0",
+                        "versionEndExcluding": "2.0",
+                        "x_match": {"notes": ["適用性は判定しない"]}
+                      },
+                      {
+                        "vulnerable": true,
+                        "criteria": "cpe:2.3:a:example:demo:*:*:*:*:*:*:*:*",
+                        "matchCriteriaId": "00000000-0000-4000-8000-000000000002",
+                        "versionStartExcluding": "2.0",
+                        "versionEndIncluding": "3.0"
+                      }
+                    ]
+                  },
+                  {
+                    "operator": "AND",
+                    "cpeMatch": [
+                      {
+                        "vulnerable": false,
+                        "criteria": "cpe:2.3:h:example:device:*:*:*:*:*:*:*:*",
+                        "matchCriteriaId": "00000000-0000-4000-8000-000000000003"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "nodes": [],
+                "x_configuration": {"labels": ["明示的な空配列"]}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "startIndex": 1,
+      "resultsPerPage": 1,
+      "totalResults": 2,
+      "vulnerabilities": [
+        {
+          "cve": {
+            "id": "CVE-SYNTHETIC-0001",
+            "references": [],
+            "configurations": []
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -35,7 +35,7 @@ Complementary view of CPE input, NVD/CVSS processing, and JSONL output. CVE resu
 - Pagination: results are not silently truncated to one page.
 - Optional `NVD_API_KEY` header support.
 - Rate-limit throttling, bounded retry/backoff for transient HTTP failures, and distinct CLI exit codes (0 success, 1 NVD or output failure, 2 usage or local input).
-- Stable `nvd-cve-summary/1` JSONL records with CVSS v4/v3/v2, CWE, dates, and source identifier.
+- Stable `nvd-cve-summary/1` JSONL records with CVSS v4/v3/v2, CWE, dates, source identifier, and retained NVD references/applicability configurations when supplied.
 - Offline unit tests that run with `python -S`.
 
 ## Configure
@@ -97,6 +97,64 @@ NVD_API_KEY=... python nvd_nist_known_vulns.py
 ## Reuse contract
 
 The module is intentionally kept as one stdlib-only file. Other repositories may import `api_call`, `iter_cve_pages`, `format_cve_data`, `fetch_cves`, `calculate_cvss_base`, `parse_cpe_name`, `suggest_cpe_names`, `parse_jsonl`, `read_jsonl`, or `select_cpe_records`. The JSONL helpers validate completion evidence, distinguish an unmeasured/incomplete CPE from a measured zero-result CPE, and deduplicate a CVE that matches multiple selected CPEs. Network access is isolated from normalization so consumers can use captured NVD JSON fixtures in tests. `calculate_cvss_base` is pure and offline; it implements FIRST CVSS v2 / v3.0 / v3.1 base equations and rejects v4 MacroVector lookup vectors. `parse_cpe_name` parses CPE 2.3 strings into structured component attributes (part, vendor, product, version, etc.) and unescapes formatted values. `suggest_cpe_names` uses stdlib `difflib.get_close_matches` for spelling suggestions only.
+
+### Known-issue and remediation evidence
+
+NVD is a reusable source of published knowledge about software problems, affected
+configurations and references to vendor advisories, patches and workarounds.
+Keep that evidence with the CVE so consumers can assess their own products and
+versions without rediscovering the same upstream information. The
+[NVD reference and configuration definitions](https://csrc.nist.gov/schema/nvd/api/2.0/cve_api_json_2.0.schema)
+describe the supplied structures.
+
+`format_cve_data` and `fetch_cves` retain these additive fields under their
+original names in `nvd-cve-summary/1`. CLI JSONL and `parse_jsonl` / `read_jsonl`
+carry them through to consumers:
+
+| Field | Retained evidence |
+| --- | --- |
+| `references` | Original URL, optional source and tags, order, repeated URLs with distinct sources, and additional fields |
+| `configurations` | Configuration/node structure, AND/OR, optional negation, each CPE match including `vulnerable: false`, version range strings, and additional fields |
+
+A missing field stays absent and means that this summary supplies no evidence
+for it. An explicit empty array stays empty; it does not establish that no fix
+exists or that a product is safe. Present `null` or malformed known structure
+raises `ValueError` in both normalization and JSONL reading. References require
+a nonempty string URL; source and string-array tags remain optional.
+Configurations require node arrays, nodes require AND/OR and CPE-match arrays,
+and matches require a boolean `vulnerable` plus string `criteria` and
+`matchCriteriaId`. Optional negation is a boolean and optional version bounds
+are strings. Empty arrays and omitted optional fields remain unchanged.
+This checks the retained fields' basic structure, not the complete NVD schema,
+URL contents, UUID syntax or vulnerability applicability.
+
+Normalization copies the retained structures deeply, so changing the input or
+the summary cannot modify the other. It does not sort/deduplicate references,
+flatten or evaluate configurations, fetch linked pages, or infer a fixed version
+from a tag or version boundary. Obtain remediation details from the referenced
+primary source and verify applicability and the actual outcome separately.
+The retained `published` and `last_modified` values describe the CVE record;
+they are not product-release dates or a local fetch timestamp.
+
+`query_complete` still certifies only a completed query and its CVE count.
+Missing metadata does not become known merely because the query completed, and
+complete metadata does not replace the query-completion record. Malformed
+metadata causes the CLI to exit 1 without emitting completion for that CPE;
+atomic `--output` leaves an existing file unchanged. Filtered results retain
+their separate completion scope. `select_cpe_records` continues to return
+measurement status, IDs and counts; consumers read detailed evidence from the
+parsed CVE rows.
+Input pages require an explicit `vulnerabilities` array; a missing array cannot
+certify a zero-result query. Normalization also rejects a non-object CVE or an
+ID that is missing, not a string, or lacks the `CVE-` prefix. It cannot silently
+discard such a row and certify a smaller completed result. This prefix check
+matches the summary reader; it does not verify assignment of the identifier in
+the CVE registry.
+
+The offline regression input in `tests/fixtures/nvd-evidence.json` is synthetic,
+with reserved example URLs. Tests exercise the real normalization, pagination,
+CLI, JSONL reader and completion selector with only the network boundary
+replaced; the fixture is not a live vulnerability observation.
 
 ### CPE parsing and suggestion contract
 

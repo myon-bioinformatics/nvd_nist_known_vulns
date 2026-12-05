@@ -11,6 +11,7 @@ on failure. Success output stays JSONL for every format.
 from __future__ import annotations
 
 import argparse, configparser, difflib, json, math, os, re, sys, tempfile, time
+from copy import deepcopy
 from datetime import datetime, timezone; from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP; from email.utils import parsedate_to_datetime; from http.client import HTTPException, IncompleteRead; from pathlib import Path; from typing import Any, Iterable; from urllib.error import HTTPError, URLError; from urllib.parse import urlencode; from urllib.request import Request, urlopen
 
 NVD_CVE_API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
@@ -291,6 +292,8 @@ def iter_cve_pages(
             cvss_v3_severity=cvss_v3_severity,
             cvss_v3_metrics=cvss_v3_metrics,
         )
+        if not isinstance(page, dict):
+            raise RuntimeError("NVD response must be an object")
         total = page.get("totalResults")
         if isinstance(total, bool) or not isinstance(total, int) or total < 0:
             raise RuntimeError("NVD response has invalid or missing totalResults")
@@ -300,7 +303,7 @@ def iter_cve_pages(
             raise RuntimeError(
                 f"NVD totalResults changed during pagination: {expected_total} -> {total}"
             )
-        vulnerabilities = page.get("vulnerabilities", [])
+        vulnerabilities = page.get("vulnerabilities")
         if not isinstance(vulnerabilities, list):
             raise RuntimeError("NVD response has invalid vulnerabilities")
         returned = len(vulnerabilities)
@@ -365,13 +368,72 @@ def _metric(cve: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any] | Non
     return None
 
 
+def _evidence_objects(value: Any, path: str) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+        raise ValueError(f"{path} must be an array of objects")
+    return value
+
+
+def _validate_cve_evidence(cve: dict[str, Any]) -> None:
+    """Check retained NVD evidence structure, without evaluating applicability.
+
+    Absent fields stay unknown. Present null is invalid, not an empty array.
+    This is not validation of the complete NVD schema or referenced resources.
+    Unknown extension fields and all array ordering remain untouched.
+    """
+    if "references" in cve:
+        for index, reference in enumerate(_evidence_objects(cve["references"], "references")):
+            path = f"references[{index}]"
+            if not isinstance(reference.get("url"), str) or not reference["url"]:
+                raise ValueError(f"{path}.url must be a nonempty string")
+            if "source" in reference and not isinstance(reference["source"], str):
+                raise ValueError(f"{path}.source must be a string")
+            if "tags" in reference:
+                tags = reference["tags"]
+                if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+                    raise ValueError(f"{path}.tags must be an array of strings")
+    if "configurations" not in cve:
+        return
+    for index, config in enumerate(_evidence_objects(cve["configurations"], "configurations")):
+        path = f"configurations[{index}]"
+        if "operator" in config and config["operator"] not in ("AND", "OR"):
+            raise ValueError(f"{path}.operator must be AND or OR")
+        if "negate" in config and type(config["negate"]) is not bool:
+            raise ValueError(f"{path}.negate must be a boolean")
+        nodes = _evidence_objects(config.get("nodes"), f"{path}.nodes")
+        for node_index, node in enumerate(nodes):
+            node_path = f"{path}.nodes[{node_index}]"
+            if node.get("operator") not in ("AND", "OR"):
+                raise ValueError(f"{node_path}.operator must be AND or OR")
+            if "negate" in node and type(node["negate"]) is not bool:
+                raise ValueError(f"{node_path}.negate must be a boolean")
+            matches = _evidence_objects(node.get("cpeMatch"), f"{node_path}.cpeMatch")
+            for match_index, match in enumerate(matches):
+                match_path = f"{node_path}.cpeMatch[{match_index}]"
+                if type(match.get("vulnerable")) is not bool:
+                    raise ValueError(f"{match_path}.vulnerable must be a boolean")
+                for field in ("criteria", "matchCriteriaId"):
+                    if not isinstance(match.get(field), str):
+                        raise ValueError(f"{match_path}.{field} must be a string")
+                for field in ("versionStartIncluding", "versionStartExcluding",
+                              "versionEndIncluding", "versionEndExcluding"):
+                    if field in match and not isinstance(match[field], str):
+                        raise ValueError(f"{match_path}.{field} must be a string")
+
+
 def format_cve_data(json_data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Normalize CVE summaries, retaining detached reference/configuration evidence."""
+    if not isinstance(json_data, dict):
+        raise ValueError("NVD page must be an object")
     records: dict[str, dict[str, Any]] = {}
-    for vulnerability in json_data.get("vulnerabilities", []):
-        cve = vulnerability.get("cve", {})
+    for vulnerability in _evidence_objects(json_data.get("vulnerabilities"), "vulnerabilities"):
+        cve = vulnerability.get("cve")
+        if not isinstance(cve, dict):
+            raise ValueError("vulnerability.cve must be an object")
         cve_id = cve.get("id")
-        if not cve_id:
-            continue
+        if not isinstance(cve_id, str) or not cve_id.startswith("CVE-"):
+            raise ValueError("vulnerability.cve.id must be a CVE identifier")
+        _validate_cve_evidence(cve)
         records[cve_id] = {
             "id": cve_id,
             "description": _description(cve),
@@ -383,6 +445,9 @@ def format_cve_data(json_data: dict[str, Any]) -> dict[str, dict[str, Any]]:
             "last_modified": cve.get("lastModified"),
             "source_identifier": cve.get("sourceIdentifier"),
         }
+        for field in ("references", "configurations"):
+            if field in cve:
+                records[cve_id][field] = deepcopy(cve[field])
     return records
 
 
@@ -459,6 +524,7 @@ def parse_jsonl(text: str) -> list[dict[str, Any]]:
             cve_id = record.get("id")
             if not isinstance(cve_id, str) or not cve_id.startswith("CVE-"):
                 raise ValueError(f"incomplete NVD CVE record at line {line_number}")
+            _validate_cve_evidence(record)
         elif kind in ("query_complete", "filtered_query_complete"):
             _validate_query_scope(query, kind)
             count = record.get("cve_count")

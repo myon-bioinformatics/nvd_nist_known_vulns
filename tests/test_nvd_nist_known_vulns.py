@@ -9,6 +9,7 @@ pytest also collects the plain function at the end.
 - CPE count index: CVE IDs are grouped once per requested CPE
 """
 import contextlib, difflib, io, json, sys, tempfile, unittest
+from copy import deepcopy
 from email.message import Message
 from pathlib import Path
 from unittest import mock
@@ -575,6 +576,240 @@ class CliFormatTests(unittest.TestCase):
         self.assertEqual(code, nvd.EXIT_RUNTIME)
         fetch.assert_not_called()
         self.assertIn("error:", stderr.getvalue())
+
+
+# ── retained reference and configuration evidence ─────────────────────────────────────────────────
+
+
+class NvdEvidencePreservationTests(unittest.TestCase):
+    def setUp(self):
+        fixture_path = Path(__file__).parent / "fixtures" / "nvd-evidence.json"
+        self.fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+        self.cpe_name = self.fixture["cpe_name"]
+        self.pages = self.fixture["pages"]
+        self.raw = self.pages[0]["vulnerabilities"][0]["cve"]
+        self.enterContext(mock.patch.object(nvd, "urlopen", side_effect=AssertionError("unexpected network")))
+
+    def test_evidence_survives_pages_stdout_atomic_file_and_consumer(self):
+        expected = {field: self.raw[field] for field in ("references", "configurations")}
+        formatted = nvd.format_cve_data(self.pages[0])[self.raw["id"]]
+        for field, value in expected.items():
+            self.assertEqual(formatted[field], value)
+        with mock.patch.object(nvd, "_request_json", side_effect=deepcopy(self.pages)) as request:
+            fetched = nvd.fetch_cves(self.cpe_name)
+        self.assertEqual([row["id"] for row in fetched], ["CVE-SYNTHETIC-0001", "CVE-SYNTHETIC-0002"])
+        self.assertEqual(fetched[1], formatted)
+        self.assertEqual(request.call_count, 2)
+        queries = [parse_qs(urlsplit(call.args[0]).query) for call in request.call_args_list]
+        self.assertEqual([query["startIndex"] for query in queries], [["0"], ["1"]])
+        self.assertEqual([query["cpeName"] for query in queries], [[self.cpe_name], [self.cpe_name]])
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(nvd, "_request_json", side_effect=deepcopy(self.pages)), \
+             contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            self.assertEqual(nvd.main(["--format", "json", "--cpe", self.cpe_name]), nvd.EXIT_OK)
+        self.assertEqual(stderr.getvalue(), "")
+        emitted = stdout.getvalue()
+        rows = nvd.parse_jsonl(emitted)
+        self.assertEqual([row["kind"] for row in rows], ["cve", "cve", "query_complete"])
+        self.assertEqual(rows[-1]["cve_count"], 2)
+        for field, value in expected.items():
+            self.assertEqual(rows[1][field], value)
+            self.assertEqual(rows[0][field], [])
+        self.assertIn("日本語\u2028", emitted)
+        # Even a negated, non-vulnerable match is retained as evidence, never evaluated here.
+        self.assertEqual(nvd.select_cpe_records(rows, [self.cpe_name]), {
+            "status": "measured", "cpe_names": [self.cpe_name], "cve_count": 2,
+            "cve_ids": ["CVE-SYNTHETIC-0001", "CVE-SYNTHETIC-0002"],
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "evidence.jsonl"
+            target.write_bytes(b"previous complete snapshot\n")
+            file_stdout, file_stderr = io.StringIO(), io.StringIO()
+            with mock.patch.object(nvd, "_request_json", side_effect=deepcopy(self.pages)), \
+                 contextlib.redirect_stdout(file_stdout), contextlib.redirect_stderr(file_stderr):
+                code = nvd.main(["--format", "json", "--cpe", self.cpe_name, "--output", str(target)])
+            self.assertEqual(code, nvd.EXIT_OK)
+            self.assertEqual((file_stdout.getvalue(), file_stderr.getvalue()), ("", ""))
+            self.assertEqual(target.read_text(encoding="utf-8"), emitted)
+            self.assertEqual(nvd.read_jsonl(target), rows)
+            self.assertEqual(list(Path(directory).iterdir()), [target])
+
+    def test_retained_nested_values_do_not_alias_in_either_direction(self):
+        before = deepcopy(self.raw)
+        formatted = nvd.format_cve_data(self.pages[0])[self.raw["id"]]
+        formatted["references"][0]["tags"].append("changed output")
+        formatted["references"][0]["x_reference"]["notes"].append("changed output")
+        formatted["configurations"][0]["nodes"][0]["cpeMatch"][0]["x_match"]["notes"].clear()
+        self.assertEqual(self.raw, before)
+
+        formatted = nvd.format_cve_data(self.pages[0])[self.raw["id"]]
+        detached = deepcopy(formatted)
+        self.raw["references"][0]["x_reference"]["notes"].clear()
+        self.raw["references"].reverse()
+        self.raw["configurations"][0]["x_configuration"]["labels"].append("changed input")
+        self.raw["configurations"][0]["nodes"][0]["cpeMatch"][0]["vulnerable"] = True
+        self.assertEqual(formatted, detached)
+
+    def test_absent_empty_and_optional_evidence_remain_distinct(self):
+        cases = [
+            {}, {"references": []}, {"configurations": []},
+            {"references": [], "configurations": []},
+            {"references": [{"url": "https://example.invalid/minimal"}]},
+            {"references": [{"url": "https://example.invalid/empty-tags", "source": "", "tags": []}]},
+            {"configurations": [{"nodes": []}]},
+            {"configurations": [{"nodes": [{"operator": "OR", "cpeMatch": []}]}]},
+            # String shape is required; UUID, CPE validity and applicability are not inferred.
+            {"configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [
+                {"vulnerable": False, "criteria": "", "matchCriteriaId": "", "versionStartIncluding": ""},
+            ]}]}]},
+        ]
+        for fields in cases:
+            with self.subTest(fields=fields):
+                raw = {"id": "CVE-SYNTHETIC-EMPTY", **deepcopy(fields)}
+                formatted = nvd.format_cve_data({"vulnerabilities": [{"cve": raw}]})[raw["id"]]
+                parsed = nvd.parse_jsonl(nvd._record(self.cpe_name, formatted))[0]
+                for record in (formatted, parsed):
+                    self.assertEqual({key: record[key] for key in ("references", "configurations")
+                                      if key in record}, fields)
+
+    def test_invalid_evidence_is_rejected_by_format_and_jsonl(self):
+        # Paths describe malformed source evidence, not implementation-specific error messages.
+        invalid = []
+        non_arrays = (None, {}, "bad", 1, True)
+        non_objects = (None, [], "bad", 1, True)
+        for path in (("references",), ("configurations",), ("configurations", 0, "nodes"),
+                     ("configurations", 0, "nodes", 0, "cpeMatch")):
+            invalid.extend((path, value) for value in non_arrays)
+            invalid.extend((path, [value]) for value in non_objects)
+        invalid.extend([(("references",), [{}]),
+                        (("configurations",), [{}]),
+                        (("configurations", 0, "nodes"), [{"cpeMatch": []}]),
+                        (("configurations", 0, "nodes"), [{"operator": "OR"}])])
+        for field, values in (
+            ("url", (None, "", 1, False, [], {})),
+            ("source", (None, 1, False, [], {})),
+            ("tags", (*non_arrays, [None], [1], [False], [[]], [{}])),
+        ):
+            invalid.extend((("references", 0, field), value) for value in values)
+        for path in (("configurations", 0), ("configurations", 0, "nodes", 0)):
+            invalid.extend(((*path, "operator"), value) for value in (None, "XOR", "or", 1, True, [], {}))
+            invalid.extend(((*path, "negate"), value) for value in (None, 0, 1, "false", [], {}))
+        match_path = ("configurations", 0, "nodes", 0, "cpeMatch", 0)
+        for field in ("vulnerable", "criteria", "matchCriteriaId"):
+            match = deepcopy(self.raw["configurations"][0]["nodes"][0]["cpeMatch"][0])
+            del match[field]
+            invalid.append((match_path, match))
+        for field, values in (
+            ("vulnerable", (None, 0, 1, "false", [], {})),
+            ("criteria", (None, 1, False, [], {})),
+            ("matchCriteriaId", (None, 1, False, [], {})),
+        ):
+            invalid.extend(((*match_path, field), value) for value in values)
+        for field in ("versionStartIncluding", "versionStartExcluding", "versionEndIncluding", "versionEndExcluding"):
+            invalid.extend(((*match_path, field), value) for value in (None, 1, False, [], {}))
+
+        for path, value in invalid:
+            with self.subTest(path=path, value=value):
+                raw = deepcopy(self.raw)
+                parent = raw
+                for part in path[:-1]:
+                    parent = parent[part]
+                parent[path[-1]] = value
+                with self.assertRaises(ValueError):
+                    nvd.format_cve_data({"vulnerabilities": [{"cve": raw}]})
+                # Construct the JSONL independently so formatter rejection cannot hide reader defects.
+                record = {"schema": nvd.SCHEMA_VERSION, "kind": "cve", "query": {"cpe_name": self.cpe_name},
+                          "id": raw["id"], "references": raw["references"], "configurations": raw["configurations"]}
+                with self.assertRaises(ValueError):
+                    nvd.parse_jsonl(json.dumps(record))
+        filtered = {"schema": nvd.SCHEMA_VERSION, "kind": "filtered_cve", "id": self.raw["id"],
+                    "query": {"cpe_name": self.cpe_name, "filters": {"cvss_v3_severity": "HIGH"}},
+                    "references": None}
+        with self.assertRaises(ValueError):
+            nvd.parse_jsonl(json.dumps(filtered))
+
+    def test_malformed_later_page_emits_no_completion_and_preserves_output(self):
+        for field in ("references", "configurations"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                pages = deepcopy(self.pages)
+                pages[1]["vulnerabilities"][0]["cve"][field] = None
+                target = Path(directory) / "evidence.jsonl"
+                previous = b"previous complete snapshot\n"
+                target.write_bytes(previous)
+                for output_flags in ([], ["--output", str(target)]):
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with mock.patch.object(nvd, "_request_json", side_effect=deepcopy(pages)) as request, \
+                         contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        code = nvd.main(["--format", "json", "--cpe", self.cpe_name, *output_flags])
+                    self.assertEqual(code, nvd.EXIT_RUNTIME)
+                    self.assertEqual(request.call_count, 2)
+                    error = json.loads(stderr.getvalue())
+                    self.assertEqual((error["status"], error["error"], error["exit_code"]),
+                                     ("error", "ValueError", nvd.EXIT_RUNTIME))
+                    self.assertEqual(stdout.getvalue(), "")
+                    selected = nvd.select_cpe_records(nvd.parse_jsonl(stdout.getvalue()), [self.cpe_name])
+                    self.assertEqual((selected["status"], selected["reason"]),
+                                     ("not_measured", "missing_query_completion"))
+                    self.assertEqual(target.read_bytes(), previous)
+                    self.assertEqual(list(Path(directory).iterdir()), [target])
+
+    def test_invalid_raw_rows_cannot_be_discarded_as_completed_zero(self):
+        cases = [
+            {"totalResults": 0},
+            {"totalResults": 1, "vulnerabilities": [None]},
+            {"totalResults": 1, "vulnerabilities": [{}]},
+            {"totalResults": 1, "vulnerabilities": [{"cve": []}]},
+            {"totalResults": 1, "vulnerabilities": [{"cve": None}]},
+            {"totalResults": 1, "vulnerabilities": [{"cve": {}}]},
+            {"totalResults": 1, "vulnerabilities": [{"cve": {"references": None}}]},
+        ]
+        cases.extend({"totalResults": 1, "vulnerabilities": [{"cve": {"id": value}}]}
+                     for value in (None, "", "not-a-cve", 7, False, []))
+        for page in cases:
+            with self.subTest(page=page):
+                with self.assertRaises(ValueError):
+                    nvd.format_cve_data(page)
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with mock.patch.object(nvd, "_request_json", return_value=page), \
+                     contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    self.assertEqual(nvd.main(["--format", "json", "--cpe", self.cpe_name]), nvd.EXIT_RUNTIME)
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertEqual(json.loads(stderr.getvalue())["status"], "error")
+        # Only an explicit successful empty response can certify zero.
+        stdout = io.StringIO()
+        with mock.patch.object(nvd, "_request_json", return_value={"totalResults": 0, "vulnerabilities": []}), \
+             contextlib.redirect_stdout(stdout):
+            self.assertEqual(nvd.main(["--format", "json", "--cpe", self.cpe_name]), nvd.EXIT_OK)
+        selected = nvd.select_cpe_records(nvd.parse_jsonl(stdout.getvalue()), [self.cpe_name])
+        self.assertEqual((selected["status"], selected["cve_count"]), ("measured", 0))
+
+    def test_evidence_does_not_supply_unfiltered_or_missing_completion(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(nvd, "_request_json", side_effect=deepcopy(self.pages)) as request, \
+             contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = nvd.main(["--format", "json", "--cpe", self.cpe_name, "--cvss-v3-severity", "HIGH"])
+        self.assertEqual((code, stderr.getvalue()), (nvd.EXIT_OK, ""))
+        rows = nvd.parse_jsonl(stdout.getvalue())
+        self.assertEqual([row["kind"] for row in rows], ["filtered_cve", "filtered_cve", "filtered_query_complete"])
+        self.assertTrue(all(row["query"] == {"cpe_name": self.cpe_name, "filters": {"cvss_v3_severity": "HIGH"}}
+                            for row in rows))
+        self.assertTrue(all(parse_qs(urlsplit(call.args[0]).query)["cvssV3Severity"] == ["HIGH"]
+                            for call in request.call_args_list))
+        for field in ("references", "configurations"):
+            self.assertEqual(rows[1][field], self.raw[field])
+        self.assertEqual(nvd.select_cpe_records(rows, [self.cpe_name])["status"], "not_measured")
+
+        formatted = nvd.format_cve_data(self.pages[0])[self.raw["id"]]
+        uncompleted = nvd._record(self.cpe_name, formatted)
+        future = {"schema": nvd.SCHEMA_VERSION, "kind": "future_query_complete",
+                  "query": {"cpe_name": self.cpe_name}, "cve_count": 1}
+        for suffix in ("", "\n" + json.dumps(future)):
+            parsed = nvd.parse_jsonl(uncompleted + suffix)
+            self.assertEqual(len(parsed), 1)
+            selected = nvd.select_cpe_records(parsed, [self.cpe_name])
+            self.assertEqual((selected["status"], selected["reason"]),
+                             ("not_measured", "missing_query_completion"))
 
 
 # ── CPE helpers ───────────────────────────────────────────────────────────────────────────────────
