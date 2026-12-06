@@ -178,10 +178,19 @@ def test_supported_runtime_versions_keep_existing_os_coverage():
     assert jobs['test']['strategy']['matrix']['python-version'] == ['3.12', '3.15']
     runtime = jobs['portability']
     assert runtime['runs-on'] == '${{ matrix.os }}'
-    assert runtime['strategy']['matrix']['include'] == [
-        {'os': 'windows-latest', 'python': '3.12'},
-        {'os': 'macos-15-intel', 'python': '3.12'},
-        {'os': 'macos-latest', 'python': '3.15'}]
+    assert runtime['strategy']['matrix'] == {
+        'os': ['windows-latest', 'macos-15-intel', 'macos-latest']}
+    setup, = [step for step in runtime['steps']
+              if step.get('uses', '').startswith('astral-sh/setup-uv@')]
+    assert setup['with']['python-version'] == '3.15'
+    assert setup['with']['activate-environment'] == 'true'
+    sync, = [step for step in runtime['steps']
+             if step.get('name') == 'Sync locked development environment']
+    assert sync['run'] == 'uv sync --locked'
+    native, = [step for step in runtime['steps']
+               if 'uv run --locked pytest' in step.get('run', '')]
+    assert '--python' not in native['run']
+    assert runtime['steps'].index(setup) < runtime['steps'].index(sync) < runtime['steps'].index(native)
     assert workflow['permissions'] == {'contents': 'read'}
     assert workflow['on']['schedule'] == [{'cron': '30 19 * * *'}]
     assert jobs['follow-main']['with']['check'] == 'uv run --locked pytest tests -q'

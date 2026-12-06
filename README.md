@@ -305,7 +305,7 @@ uv lock. CI runs pytest once per OS/Python job; its CLI subprocess tests use
 `python -S`. For local development:
 
 ```sh
-uv sync --locked --python 3.11
+uv sync --locked --python 3.15
 uv run --locked pytest
 ```
 
@@ -332,8 +332,9 @@ CI pins setup-uv v10.4.1 by full commit SHA, gets Python from it
 (`actions/setup-python` is not used), and uses the latest uv. Setup actions
 using Node 24 require runner 2.327.1 or newer (GitHub-hosted runners are used).
 
-CI tests Python 3.12 and 3.15 on Linux, Python 3.12 on Windows and Intel macOS,
-and Python 3.15 on ARM macOS. All use locked uv environments; raw JUnit reports
+CI tests Python 3.12 and 3.15 on Linux for floor and result parity, and Python
+3.15 on Windows, Intel macOS and ARM macOS for OS portability. All use locked uv
+environments; raw JUnit reports
 from the test and portability jobs are required by the identity collector.
 
 ## Focused test discovery
