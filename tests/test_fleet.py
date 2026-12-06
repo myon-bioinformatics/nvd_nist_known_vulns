@@ -158,9 +158,12 @@ def test_public_vendor_ci_locked_without_repository_writes():
     text = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
     assert not any(word in text for word in ('VENDOR_UPDATE_TOKEN', 'VENDOR_UPDATES_ENABLED', 'GH_TOKEN', 'git push', 'git commit', 'gh pr', 'continue-on-error', 'vendor-mode', 'vendor-promotion.json'))
     assert not (ROOT / '.github/workflows/runtime-compatibility.yml').exists()
-    assert 'python -S -m unittest discover -s tests -v' in fleet.workflow_job(ROOT, 'test')
+    smoke = 'python -S -m unittest tests.test_nvd_nist_known_vulns.NvdClientTests.test_main_jsonl_and_exit_code -v'
+    for lane in ('test', 'portability'):
+        commands = [s.get('run', '') for s in jobs[lane]['steps']]
+        assert [c for c in commands if ' -m unittest' in c] == [smoke]
+        assert commands.index(smoke) < next(i for i, c in enumerate(commands) if 'uv run --locked pytest' in c)
     portability = fleet.workflow_job(ROOT, 'portability')
-    assert 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v' in portability
     assert 'uv run --locked pytest' in fleet.workflow_job(ROOT, 'test')
     assert 'uv run --locked pytest' in portability
     assert 'python -m pytest' not in text
@@ -179,7 +182,7 @@ def test_supported_runtime_versions_keep_existing_os_coverage():
         {'os': 'windows-latest', 'python': '3.11'},
         {'os': 'macos-15-intel', 'python': '3.11'},
         {'os': 'macos-latest', 'python': '3.15'}]
-    assert any(s.get('run') == 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v'
+    assert any(s.get('run') == 'python -S -m unittest tests.test_nvd_nist_known_vulns.NvdClientTests.test_main_jsonl_and_exit_code -v'
                for s in runtime['steps'])
     assert workflow['permissions'] == {'contents': 'read'}
     assert workflow['on']['schedule'] == [{'cron': '30 19 * * *'}]

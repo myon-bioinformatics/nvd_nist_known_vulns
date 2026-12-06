@@ -1,7 +1,7 @@
 """🧱 nvd_nist_known_vulns behaviour: offline, stdlib only.
 
-CI's runtime-compatibility lane runs this file with `python -S -m unittest` on every runner OS;
-pytest also collects the plain function at the end.
+CI runs a focused JSONL/exit-code smoke test with `python -S -m unittest` on every runner OS;
+pytest owns the full suite, including the plain function at the end.
 
 - client and CLI: CVSS, NVD requests and retries, pagination, JSONL consumer, process exit codes
 - CPE helpers: suggestions are spelling aids, never product applicability evidence

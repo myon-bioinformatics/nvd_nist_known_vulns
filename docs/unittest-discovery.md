@@ -36,5 +36,12 @@ pytest/CI command for full coverage and native JUnit or fixture support.
 Unittest does not collect module-level pytest functions or apply pytest
 fixtures, parametrization, markers, conftest hooks or configured pythonpath.
 A broad `test*.py` pattern can import pytest-only modules and fail under `-S`.
-Do not add an extra CI pass over tests already owned by pytest just to expose
-this local command. No custom discovery runner is required.
+CI uses only the existing JSONL/exit-code case as its separate stdlib smoke:
+
+```sh
+python -S -m unittest tests.test_nvd_nist_known_vulns.NvdClientTests.test_main_jsonl_and_exit_code -v
+```
+
+The explicit test name fails if the test is removed or renamed. Pytest retains
+all other regressions and the native evidence. Do not add another full CI pass
+just to expose the local discovery command. No custom discovery runner is required.

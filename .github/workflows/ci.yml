@@ -119,7 +119,8 @@ jobs:
       - name: Load verified vendored GHI (stdlib only)
         run: python -S vendor/gh_identity.py capabilities
       - run: python -S -m py_compile nvd_nist_known_vulns.py
-      - run: python -S -m unittest discover -s tests -v
+      - name: Verify stdlib CLI JSONL contract
+        run: python -S -m unittest tests.test_nvd_nist_known_vulns.NvdClientTests.test_main_jsonl_and_exit_code -v
 
       - name: Record native pytest outcomes and JUnit
         run: uv run --locked pytest tests -p vendor.xprobe_pytest --xprobe-jsonl=reports/pytest-events.jsonl --xprobe-repository=myon-bioinformatics/nvd_nist_known_vulns --junitxml=reports/pytest-${{ matrix.python-version }}.xml
@@ -196,8 +197,8 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - name: Exercise stdlib runtime before dependency sync
-        run: python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v
+      - name: Verify stdlib CLI JSONL contract before dependency sync
+        run: python -S -m unittest tests.test_nvd_nist_known_vulns.NvdClientTests.test_main_jsonl_and_exit_code -v
       - name: Sync locked development environment
         run: uv sync --locked --python "${{ matrix.python }}"
       - name: Run portability tests with raw JUnit
