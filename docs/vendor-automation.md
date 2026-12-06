@@ -25,7 +25,6 @@ same commands after checking out the pinned shared tool in `.vendor-sync-tools`:
 git clone https://github.com/myon-bioinformatics/myon-bioinformatics.git .vendor-sync-tools
 git -C .vendor-sync-tools checkout --detach a449d116ce24b321e23ed0f27a36e032278c6d1d
 python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
-python -S -m unittest discover -s tests -v
 uv run --locked pytest tests
 ```
 
@@ -64,13 +63,11 @@ recommended baselines belong to `vendor-catalog.json`; this consumer's lock
 remains the authority for adopted bytes.
 
 
-## Shared Node launcher baseline
+## Shared Node launcher
 
-Only `vendor/py_launch.cjs` advances to parent commit
-`de63762d8485e4d398a651715d34ebf4a04c23f2` (parent PR #296, adding `--call` /
-`call()` UTF-8 stdin decoding), with exact upstream
-bytes and matching Git blob/SHA-256 in the lock. Other vendor entries and the
-placement/workflow tool pins are unchanged.
+`vendor/py_launch.cjs` comes from the parent commit recorded in `vendor.lock.json`,
+with exact upstream bytes and matching Git blob/SHA-256. The lock records the
+adopted revision for each destination.
 
 The entry's `noSite: true` applies to interpreter discovery and execution. The
 shared launcher's separate opt-in `isolated` flag also applies to discovery;

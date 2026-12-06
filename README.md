@@ -8,7 +8,7 @@
 
 [Icon](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/icon.png) · [Favicon](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/favicon.png)
 
-**Python compatibility:** supports Python 3.11+, declared in `pyproject.toml`; CI tests Python 3.11–3.15.
+**Python support:** Python 3.11+, declared in `pyproject.toml`; CI tests Python 3.11, 3.12 and 3.15.
 ✅ 3.12 confirmed by SHA comparison / 🧪 built and tested on the newest 3.x / ⭐ recommended: the newest 3.x.
 Single-file, Python-standard-library client for the NVD CVE API 2.0. It fetches vulnerabilities for CPE 2.3 names and emits deterministic JSON Lines suitable for CLI use, CI, offline processing, and cross-repository adapters.
 
@@ -35,8 +35,8 @@ Complementary view of CPE input, NVD/CVSS processing, and JSONL output. CVE resu
 - Pagination: results are not silently truncated to one page.
 - Optional `NVD_API_KEY` header support.
 - Rate-limit throttling, bounded retry/backoff for transient HTTP failures, and distinct CLI exit codes (0 success, 1 NVD or output failure, 2 usage or local input).
-- Stable `nvd-cve-summary/1` JSONL records with CVSS v4/v3/v2, CWE, dates, source identifier, and retained NVD references/applicability configurations when supplied.
-- Offline unit tests that run with `python -S`.
+- Explicit `nvd-cve-summary/2` JSONL records with CVSS v4/v3/v2, CWE, dates, source identifier, and retained NVD references/applicability configurations when supplied.
+- Offline tests, including CLI subprocess checks with `python -S`.
 
 ## Configure
 
@@ -66,8 +66,8 @@ python nvd_nist_known_vulns.py --help
 Sample output (illustrative values, not a live NVD snapshot):
 
 ```jsonl
-{"cwe": ["CWE-502"], "cvss_v2": null, "cvss_v3": {"base_score": 9.8, "base_severity": "CRITICAL", "calculated_base_score": 9.8, "calculated_base_severity": "CRITICAL", "source": "nvd@nist.gov", "type": "Primary", "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "version": "3.1"}, "cvss_v4": null, "description": "Example normalized record; values are illustrative, not a live NVD snapshot.", "id": "CVE-EXAMPLE-0001", "kind": "cve", "last_modified": null, "published": null, "query": {"cpe_name": "cpe:2.3:a:example:example:1:*:*:*:*:*:*:*"}, "schema": "nvd-cve-summary/1", "source_identifier": "example"}
-{"cve_count": 1, "kind": "query_complete", "query": {"cpe_name": "cpe:2.3:a:example:example:1:*:*:*:*:*:*:*"}, "schema": "nvd-cve-summary/1"}
+{"cwe": ["CWE-502"], "cvss_v2": null, "cvss_v3": {"base_score": 9.8, "base_severity": "CRITICAL", "calculated_base_score": 9.8, "calculated_base_severity": "CRITICAL", "source": "nvd@nist.gov", "type": "Primary", "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "version": "3.1"}, "cvss_v4": null, "description": "Example normalized record; values are illustrative, not a live NVD snapshot.", "id": "CVE-EXAMPLE-0001", "kind": "cve", "last_modified": null, "published": null, "query": {"cpe_name": "cpe:2.3:a:example:example:1:*:*:*:*:*:*:*"}, "schema": "nvd-cve-summary/2", "source_identifier": "example"}
+{"cve_count": 1, "kind": "query_complete", "query": {"cpe_name": "cpe:2.3:a:example:example:1:*:*:*:*:*:*:*"}, "schema": "nvd-cve-summary/2"}
 ```
 
 ## CLI exit codes
@@ -86,7 +86,7 @@ Sample output (illustrative values, not a live NVD snapshot):
 {"category":"usage","error":"FileNotFoundError","exit_code":2,"message":"missing.ini","schema":"nvd-cli-error/1","status":"error"}
 ```
 
-`category` is `usage` or `runtime`. `error` is an exception class name, or `usage` when flag parsing fails. `exit_code` matches the process status. Success output stays `nvd-cve-summary/1` JSONL on stdout or `--output` for both formats. Existing flags keep their previous names and defaults.
+`category` is `usage` or `runtime`. `error` is an exception class name, or `usage` when flag parsing fails. `exit_code` matches the process status. Success output stays `nvd-cve-summary/2` JSONL on stdout or `--output` for both formats. Existing flags keep their previous names and defaults.
 
 An NVD API key is optional. When supplied it is read from the environment and sent as an HTTP header, not placed in the URL:
 
@@ -108,7 +108,7 @@ versions without rediscovering the same upstream information. The
 describe the supplied structures.
 
 `format_cve_data` and `fetch_cves` retain these additive fields under their
-original names in `nvd-cve-summary/1`. CLI JSONL and `parse_jsonl` / `read_jsonl`
+original names in `nvd-cve-summary/2`. CLI JSONL and `parse_jsonl` / `read_jsonl`
 carry them through to consumers:
 
 | Field | Retained evidence |
@@ -203,32 +203,59 @@ the CLI, JSONL emission/parsing, or `select_cpe_records`. Existing query and JSO
 behavior stays unchanged: selection still uses explicit CPE strings and matching
 query-completion evidence. No fuzzy results are added to the JSONL schema.
 
-The emitted JSONL schema is versioned as `nvd-cve-summary/1`. Records use `kind: "cve"` or `kind: "query_complete"`. A successful CPE query emits its CVE records first and exactly one `query_complete` record afterward, including when the result count is zero. A completion record is emitted only after pagination has been validated as complete; if it is absent, consumers must treat that CPE as not measured or failed rather than as zero vulnerabilities. Early v1 CVE records without `kind` may be treated as `cve`. V1 consumers must dispatch on `kind` and ignore unknown kinds so future additive record kinds do not break them. Additive fields and record kinds following that rule may be introduced within v1; other incompatible shape changes require a new schema version. NVD `published` and `lastModified` timestamps are UTC values as supplied by NVD. CVSS selection prefers a `Primary` metric and records its `source` and `type`. When a metric includes a calculable vector, the record also adds `calculated_base_score` and `calculated_base_severity` beside the NVD-supplied score.
+### JSONL record contract
+
+The only supported summary schema is `nvd-cve-summary/2`. Every record requires
+an explicit `kind`, a valid query scope and the fields for that kind:
+
+| `kind` | Query scope | Required result |
+| --- | --- | --- |
+| `cve` | `cpe_name` only | CVE ID and valid evidence when supplied |
+| `query_complete` | `cpe_name` only | Nonnegative integer `cve_count` |
+| `filtered_cve` | `cpe_name` and supported `filters` | CVE ID and valid evidence when supplied |
+| `filtered_query_complete` | `cpe_name` and supported `filters` | Nonnegative integer `cve_count` |
+
+`parse_jsonl`, `read_jsonl` and direct calls to `select_cpe_records` use the same
+record validator. Old schemas, missing or unknown kinds, malformed queries,
+invalid IDs and malformed supplied evidence raise `ValueError`. Counts cannot
+be booleans or floating-point numbers. Every input row is checked before CPE
+selection, so an invalid or unrecognized row cannot silently disappear and
+leave a misleading zero-result completion. Additional descriptive fields may
+be retained outside the validated query scope; record kinds are a closed set.
+
+A successful unfiltered CPE query emits its CVE records first and exactly one
+`query_complete` record afterward, including when the result count is zero.
+Completion is emitted only after pagination has been validated as complete.
+Missing completion or a count mismatch yields `not_measured` in the selector;
+conflicting completion counts are rejected. An empty or partial input does not
+establish zero vulnerabilities.
+
+NVD `published` and `lastModified` timestamps are UTC values as supplied by NVD.
+CVSS selection prefers a `Primary` metric and records its `source` and `type`.
+When a metric includes a calculable vector, the record adds
+`calculated_base_score` and `calculated_base_severity` beside the NVD-supplied score.
 
 Network calls are throttled conservatively (6 seconds without an API key; 0.6 seconds with one). Transient 429/5xx responses and unauthenticated 403 responses are retried with bounded backoff. `--output` is written atomically: a failed run leaves an existing output file unchanged.
 
 ## Testing
 
 ```bash
-python -S -m py_compile nvd_nist_known_vulns.py
-python -S -m unittest discover -s tests -v
+uv run --locked pytest
 ```
 
 Tests are offline and do not consume NVD rate limits.
 `tests/test_nvd_nist_known_vulns.py` holds the behaviour tests (stdlib only);
 `tests/test_fleet.py` holds the repository and CI contracts (vendor lock, workflows, xprobe adapter, Node parity).
 
-Test-only tools come from the `dev` dependency group, so `uv run pytest` installs them.
-The locked pytest lane runs with `uv run --locked pytest`. Pytest's
-`pythonpath` includes the repository root so that entry point can import this
-flat module. The `python -S` unittest runtime lane stays free of pytest and
-other third-party packages.
-CI preserves native pytest JSONL and JUnit from that locked lane. See
+Test-only tools come from the locked `dev` dependency group. Pytest's `pythonpath`
+includes the repository root so that entry point can import this flat module.
+The `test` and `portability` CI matrix jobs each run the full suite once through
+pytest. The CLI tests launch
+the actual module in separate `python -S` processes from temporary directories,
+preserving the stdlib runtime check without a second full-suite pass.
+Linux test jobs preserve native pytest JSONL and JUnit; portability jobs preserve
+JUnit. See
 [recording and exploration](docs/pytest-observations.md).
-
-## Migration note
-
-The original implementation used `requests` and printed Python `set` values. This revision removes that dependency and changes the machine-readable output to deterministic JSONL. The `config.ini` CPE input and `--silent` option remain supported.
 
 ## References
 
@@ -246,46 +273,40 @@ MIT
 ### Filtered query completion
 
 CVSS-filtered requests emit `filtered_cve` and `filtered_query_complete` kinds
-within `nvd-cve-summary/1`. Both carry the same `query.filters`, using
+within `nvd-cve-summary/2`. Both carry the same `query.filters`, using
 `cvss_v3_severity` and/or `cvss_v3_metrics`; values are trimmed and uppercased
 before both the request and JSONL output. The completion count belongs only to
 that filtered request, including zero results. Unfiltered output keeps its
 existing `cve` / `query_complete` kinds and CPE-only query unchanged.
 
-This kind separation is required for older v1 readers, which ignore unknown
-kinds: merely adding filter fields to `query_complete` would let them mistake
-a filtered zero for a complete unfiltered measurement. `parse_jsonl` understands
-the new kinds and rejects missing, invalid or ambiguous filter scopes.
+The separate kinds keep filtered completion distinct from an unfiltered
+measurement. The shared record validator rejects missing, invalid or ambiguous
+filter scopes.
 `select_cpe_records` remains an **unfiltered** selector: filtered rows and query
 restrictions do not supply completion, counts or CVE IDs. A snapshot with only
 filtered evidence returns `not_measured`, and mixed snapshots use only the
 unfiltered evidence. Consumers needing filtered results can inspect the explicit
 filtered records returned by `parse_jsonl`.
 
-The v1 additive-field policy does not make measurement identity open-ended.
 For unfiltered `cve` and `query_complete` records, `query` must contain exactly
-`cpe_name`; extra keys are intentionally rejected by `parse_jsonl`, even when
-a producer considers them metadata. This tightens the earlier reader's
-acceptance of extra query keys so an unknown restriction cannot certify an
-unfiltered measurement. Put additive descriptive metadata outside `query`.
+`cpe_name`; extra keys are rejected by the record validator, even when a producer
+considers them metadata. An unknown restriction cannot certify an unfiltered
+measurement. Put descriptive metadata outside `query`.
 Filtered kinds use the explicit, validated `cpe_name` plus `filters` shape;
-unknown record kinds remain ignored as required by the v1 contract.
+unknown record kinds are rejected.
 
 When `--cpe` is provided, it replaces the CPE names from `config.ini`. Without it, a missing file, an invalid INI document, or an empty `[cpeName]` section is a local input error and the process exits 2.
 
 ## Runtime and development Python policy
 
 The standard-library runtime, including standalone and vendored copies, supports
-Python 3.11+. This is the supported/tested floor, not a claim that older
-interpreters cannot execute any part of the module. The separate
-`runtime-compatibility` CI lane executes
-behavior tests with `python -S`, without installing pytest or any third-party
-package. Development/test environments use Python 3.11+ and a committed uv lock:
+Python 3.11+. Development/test environments use the same floor and a committed
+uv lock. CI runs pytest once per OS/Python job; its CLI subprocess tests use
+`python -S`. For local development:
 
 ```sh
 uv sync --locked --python 3.11
 uv run --locked pytest
-python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v
 ```
 
 `pyproject.toml` is the canonical Python requirement and development dependency
@@ -311,9 +332,9 @@ CI pins setup-uv v10.4.1 by full commit SHA, gets Python from it
 (`actions/setup-python` is not used), and uses the latest uv. Setup actions
 using Node 24 require runner 2.327.1 or newer (GitHub-hosted runners are used).
 
-CI also exercises the stdlib runtime floor and Python 3.14 on Windows and macOS.
-Dependency-bearing portability tests use locked uv environments on Python 3.11+;
-raw JUnit reports from both operating systems are required by the identity collector.
+CI tests Python 3.12 and 3.15 on Linux, Python 3.11 on Windows and Intel macOS,
+and Python 3.15 on ARM macOS. All use locked uv environments; raw JUnit reports
+from the test and portability jobs are required by the identity collector.
 
 ## Focused test discovery
 

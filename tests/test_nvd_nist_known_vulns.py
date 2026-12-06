@@ -1,7 +1,7 @@
 """🧱 nvd_nist_known_vulns behaviour: offline, stdlib only.
 
-CI's runtime-compatibility lane runs this file with `python -S -m unittest` on every runner OS;
-pytest also collects the plain function at the end.
+CI collects this file once with pytest, including the plain function at the end.
+CliProcessTests run the CLI with `python -S` to check the stdlib-only runtime.
 
 - client and CLI: CVSS, NVD requests and retries, pagination, JSONL consumer, process exit codes
 - CPE helpers: suggestions are spelling aids, never product applicability evidence
@@ -217,11 +217,10 @@ class NvdClientTests(unittest.TestCase):
             result=nvd.select_cpe_records([cve,{"schema":nvd.SCHEMA_VERSION,"kind":"query_complete","query":{"cpe_name":cpe},"cve_count":count}],[cpe])
             self.assertEqual(result["reason"],"completion_count_mismatch")
 
-    def test_jsonl_consumer_zero_unknown_kind_bom_and_validation(self):
+    def test_jsonl_consumer_zero_bom_and_validation(self):
         cpe="cpe:2.3:a:example:one:1:*:*:*:*:*:*:*"
-        future={"schema":nvd.SCHEMA_VERSION,"kind":"future","query":{"cpe_name":cpe},"payload":"x"}
         complete={"schema":nvd.SCHEMA_VERSION,"kind":"query_complete","query":{"cpe_name":cpe},"cve_count":0}
-        parsed=nvd.parse_jsonl("\ufeff"+json.dumps(future)+"\n"+json.dumps(complete))
+        parsed=nvd.parse_jsonl("\ufeff"+json.dumps(complete))
         self.assertEqual(parsed,[complete])
         self.assertEqual(nvd.select_cpe_records(parsed,[cpe])["cve_count"],0)
         bad=[
@@ -232,6 +231,35 @@ class NvdClientTests(unittest.TestCase):
             with self.assertRaises(ValueError): nvd.parse_jsonl(json.dumps(row))
         with self.assertRaises(ValueError): nvd.select_cpe_records(parsed,["requests"])
 
+    def test_consumers_require_explicit_kind_and_current_schema(self):
+        cpe="cpe:2.3:a:example:one:1:*:*:*:*:*:*:*"
+        complete={"schema":nvd.SCHEMA_VERSION,"kind":"query_complete","query":{"cpe_name":cpe},"cve_count":0}
+        cve={"schema":nvd.SCHEMA_VERSION,"kind":"cve","query":{"cpe_name":cpe},"id":"CVE-1"}
+        bad=[None, False, 0, [], "not a record"]
+        for original in (cve, complete):
+            for field, values in (
+                ("schema", (None, False, "nvd-cve-summary/1", "nvd-cve-summary/999")),
+                ("kind", (None, False, "", [], {}, "future", "future_query_complete")),
+            ):
+                bad.append({key:value for key,value in original.items() if key != field})
+                bad.extend({**original, field:value} for value in values)
+        for row in bad:
+            with self.subTest(row=row):
+                # Even a valid zero receipt must not hide a discarded or legacy row.
+                with self.assertRaises(ValueError):
+                    nvd.parse_jsonl(json.dumps(complete)+"\n"+json.dumps(row))
+                with self.assertRaises(ValueError):
+                    nvd.select_cpe_records(iter([complete, row]), [cpe])
+
+    def test_selector_rejects_noninteger_counts_equal_to_observed_size(self):
+        cpe="cpe:2.3:a:example:one:1:*:*:*:*:*:*:*"
+        cve={"schema":nvd.SCHEMA_VERSION,"kind":"cve","query":{"cpe_name":cpe},"id":"CVE-1"}
+        for count, rows in ((False, []), (0.0, []), (True, [cve]), (1.0, [cve])):
+            complete={"schema":nvd.SCHEMA_VERSION,"kind":"query_complete",
+                      "query":{"cpe_name":cpe},"cve_count":count}
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                nvd.select_cpe_records([*rows, complete], [cpe])
+
     def test_jsonl_consumer_rejects_malformed_boundary_values(self):
         cpe="cpe:2.3:a:example:one:1:*:*:*:*:*:*:*"
         cases=[
@@ -240,10 +268,32 @@ class NvdClientTests(unittest.TestCase):
             {"schema":nvd.SCHEMA_VERSION,"kind":"query_complete","query":None,"cve_count":0},
             {"schema":nvd.SCHEMA_VERSION,"kind":"cve","query":{"cpe_name":""},"id":"CVE-1"},
             {"schema":nvd.SCHEMA_VERSION,"kind":"cve","query":None,"id":"CVE-1"},
+            {"schema":nvd.SCHEMA_VERSION,"kind":"cve","query":{"cpe_name":cpe},"id":"GHSA-x"},
+            {"schema":nvd.SCHEMA_VERSION,"kind":"cve","query":{"cpe_name":cpe},"id":None},
         ]
         for row in cases:
+            with self.subTest(row=row):
+                with self.assertRaises(ValueError):
+                    nvd.parse_jsonl(json.dumps(row))
+                with self.assertRaises(ValueError):
+                    nvd.select_cpe_records([row], [cpe])
+
+    def test_selector_validates_unselected_and_filtered_rows(self):
+        cpe="cpe:2.3:a:example:one:1:*:*:*:*:*:*:*"
+        other="cpe:2.3:a:example:other:1:*:*:*:*:*:*:*"
+        complete={"schema":nvd.SCHEMA_VERSION,"kind":"query_complete","query":{"cpe_name":cpe},"cve_count":0}
+        invalid=[
+            {"schema":nvd.SCHEMA_VERSION,"kind":"future","query":{"cpe_name":other}},
+            {"schema":nvd.SCHEMA_VERSION,"kind":"cve","query":{"cpe_name":other},"id":"GHSA-x"},
+            {"schema":nvd.SCHEMA_VERSION,"kind":"filtered_query_complete",
+             "query":{"cpe_name":cpe,"filters":{"cvss_v3_severity":"HIGH"}},"cve_count":False},
+            {"schema":nvd.SCHEMA_VERSION,"kind":"filtered_cve",
+             "query":{"cpe_name":cpe,"filters":{"cvss_v3_severity":"HIGH"}},
+             "id":"CVE-1","references":None},
+        ]
+        for row in invalid:
             with self.subTest(row=row), self.assertRaises(ValueError):
-                nvd.parse_jsonl(json.dumps(row))
+                nvd.select_cpe_records(iter([complete, row]), [cpe])
 
     def test_jsonl_consumer_rejects_wrong_schema(self):
         cpe="cpe:2.3:a:example:one:1:*:*:*:*:*:*:*"
@@ -679,7 +729,7 @@ class NvdEvidencePreservationTests(unittest.TestCase):
                     self.assertEqual({key: record[key] for key in ("references", "configurations")
                                       if key in record}, fields)
 
-    def test_invalid_evidence_is_rejected_by_format_and_jsonl(self):
+    def test_invalid_evidence_is_rejected_by_format_and_consumers(self):
         # Paths describe malformed source evidence, not implementation-specific error messages.
         invalid = []
         non_arrays = (None, {}, "bad", 1, True)
@@ -729,11 +779,15 @@ class NvdEvidencePreservationTests(unittest.TestCase):
                           "id": raw["id"], "references": raw["references"], "configurations": raw["configurations"]}
                 with self.assertRaises(ValueError):
                     nvd.parse_jsonl(json.dumps(record))
+                with self.assertRaises(ValueError):
+                    nvd.select_cpe_records([record], [self.cpe_name])
         filtered = {"schema": nvd.SCHEMA_VERSION, "kind": "filtered_cve", "id": self.raw["id"],
                     "query": {"cpe_name": self.cpe_name, "filters": {"cvss_v3_severity": "HIGH"}},
                     "references": None}
         with self.assertRaises(ValueError):
             nvd.parse_jsonl(json.dumps(filtered))
+        with self.assertRaises(ValueError):
+            nvd.select_cpe_records([filtered], [self.cpe_name])
 
     def test_malformed_later_page_emits_no_completion_and_preserves_output(self):
         for field in ("references", "configurations"):
@@ -810,12 +864,15 @@ class NvdEvidencePreservationTests(unittest.TestCase):
         uncompleted = nvd._record(self.cpe_name, formatted)
         future = {"schema": nvd.SCHEMA_VERSION, "kind": "future_query_complete",
                   "query": {"cpe_name": self.cpe_name}, "cve_count": 1}
-        for suffix in ("", "\n" + json.dumps(future)):
-            parsed = nvd.parse_jsonl(uncompleted + suffix)
-            self.assertEqual(len(parsed), 1)
-            selected = nvd.select_cpe_records(parsed, [self.cpe_name])
-            self.assertEqual((selected["status"], selected["reason"]),
-                             ("not_measured", "missing_query_completion"))
+        parsed = nvd.parse_jsonl(uncompleted)
+        self.assertEqual(len(parsed), 1)
+        selected = nvd.select_cpe_records(parsed, [self.cpe_name])
+        self.assertEqual((selected["status"], selected["reason"]),
+                         ("not_measured", "missing_query_completion"))
+        with self.assertRaises(ValueError):
+            nvd.parse_jsonl(uncompleted + "\n" + json.dumps(future))
+        with self.assertRaises(ValueError):
+            nvd.select_cpe_records([*parsed, future], [self.cpe_name])
 
 
 # ── CPE helpers ───────────────────────────────────────────────────────────────────────────────────
@@ -969,8 +1026,8 @@ class CpeHelperTests(unittest.TestCase):
         expected_record = {"id": "CVE-2026-0001", "description": "description 日本語",
                            "cwe": [], "cvss_v4": None, "cvss_v3": None, "cvss_v2": None,
                            "published": None, "last_modified": None, "source_identifier": None,
-                           "schema": "nvd-cve-summary/1", "kind": "cve", "query": {"cpe_name": target}}
-        expected_complete = {"schema": "nvd-cve-summary/1", "kind": "query_complete",
+                           "schema": "nvd-cve-summary/2", "kind": "cve", "query": {"cpe_name": target}}
+        expected_complete = {"schema": "nvd-cve-summary/2", "kind": "query_complete",
                              "query": {"cpe_name": target}, "cve_count": 1}
         expected = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
                            for row in (expected_record, expected_complete))
@@ -1038,7 +1095,7 @@ class QueryScopeTests(unittest.TestCase):
         self.assertEqual(json.loads(filtered)['query']['filters'], {'cvss_v3_severity': 'CRITICAL'})
         self.assertEqual(nvd.select_cpe_records(nvd.parse_jsonl(plain), [CPE])['status'], 'measured')
         self.assertEqual(nvd.select_cpe_records(nvd.parse_jsonl(filtered), [CPE])['status'], 'not_measured')
-        # Existing v1 readers ignore these additive kinds, rather than seeing completion.
+        # Filtered completion remains distinct from an unfiltered measurement.
         self.assertNotIn(json.loads(filtered)['kind'], ('cve', 'query_complete'))
 
     def test_filters_bind_both_records_and_request(self):
@@ -1059,17 +1116,22 @@ class QueryScopeTests(unittest.TestCase):
         self.assertEqual(result['status'], 'measured')
         self.assertEqual(result['cve_ids'], ['CVE-2026-0001'])
 
-    def test_ambiguous_scope_is_rejected_or_not_measured(self):
+    def test_ambiguous_scope_is_rejected_by_both_consumers(self):
         original = json.loads(nvd._completion_record(CPE, 0))
         for filters in ({'cvss_v3_severity': 'CRITICAL'}, {}, {'unknown': 'value'}):
             with self.subTest(filters=filters):
                 row = dict(original, query={'cpe_name': CPE, 'filters': filters})
                 with self.assertRaises(ValueError):
                     nvd.parse_jsonl(json.dumps(row))
-                self.assertEqual(nvd.select_cpe_records([row], [CPE])['status'], 'not_measured')
+                with self.assertRaises(ValueError):
+                    nvd.select_cpe_records([row], [CPE])
         for query in ({'cpe_name': CPE}, {'cpe_name': CPE, 'filters': {'cvss_v3_severity': None}}, {'cpe_name': CPE, 'filters': {'cvss_v3_severity': 'critical'}}):
-            with self.subTest(query=query), self.assertRaises(ValueError):
-                nvd.parse_jsonl(json.dumps(dict(original, kind='filtered_query_complete', query=query)))
+            with self.subTest(query=query):
+                row = dict(original, kind='filtered_query_complete', query=query)
+                with self.assertRaises(ValueError):
+                    nvd.parse_jsonl(json.dumps(row))
+                with self.assertRaises(ValueError):
+                    nvd.select_cpe_records([row], [CPE])
 
     def test_invalid_empty_filter_does_not_emit_completion(self):
         output = io.StringIO()
@@ -1086,8 +1148,8 @@ def test_multiple_cpes_deduplicate_shared_ids_and_check_each_count():
     names=['cpe:2.3:a:example:a:1:*:*:*:*:*:*:*','cpe:2.3:a:example:b:1:*:*:*:*:*:*:*']
     rows=[]
     for name in names:
-        rows += [{'kind':'cve','query':{'cpe_name':name},'id':ident} for ident in ('CVE-1','CVE-1','CVE-2')]
-        rows.append({'kind':'query_complete','query':{'cpe_name':name},'cve_count':2})
+        rows += [{'schema':nvd.SCHEMA_VERSION,'kind':'cve','query':{'cpe_name':name},'id':ident} for ident in ('CVE-1','CVE-1','CVE-2')]
+        rows.append({'schema':nvd.SCHEMA_VERSION,'kind':'query_complete','query':{'cpe_name':name},'cve_count':2})
     assert nvd.select_cpe_records(iter(rows),names)['cve_ids']==['CVE-1','CVE-2']
     rows[-1]['cve_count']=3
     assert nvd.select_cpe_records(rows,names)['mismatched_cpe_names']==[names[-1]]

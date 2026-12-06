@@ -10,8 +10,8 @@ def main():
     names=[f'cpe:2.3:a:example:app{i}:1:*:*:*:*:*:*:*' for i in range(100)]
     rows=[]
     for name in names:
-        rows.extend({'kind':'cve','query':{'cpe_name':name},'id':f'CVE-{i}'} for i in range(100))
-        rows.append({'kind':'query_complete','query':{'cpe_name':name},'cve_count':100})
+        rows.extend({'schema':nvd.SCHEMA_VERSION,'kind':'cve','query':{'cpe_name':name},'id':f'CVE-{i}'} for i in range(100))
+        rows.append({'schema':nvd.SCHEMA_VERSION,'kind':'query_complete','query':{'cpe_name':name},'cve_count':100})
     expected=old.select_cpe_records(rows,names)
     samples={'baseline':[],'indexed':[]}
     for repeat in range(4):

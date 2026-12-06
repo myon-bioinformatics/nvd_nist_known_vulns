@@ -16,7 +16,7 @@ from datetime import datetime, timezone; from decimal import Decimal, ROUND_CEIL
 
 NVD_CVE_API = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 DEFAULT_RESULTS_PER_PAGE = 2000
-SCHEMA_VERSION = "nvd-cve-summary/1"
+SCHEMA_VERSION = "nvd-cve-summary/2"
 EXIT_OK = 0
 EXIT_RUNTIME = 1
 EXIT_USAGE = 2
@@ -504,8 +504,33 @@ def _validate_query_scope(query: dict[str, Any], kind: str) -> None:
         raise ValueError("unfiltered NVD record cannot carry query restrictions")
 
 
+def _validate_record(record: Any) -> None:
+    """Require a canonical summary record before interpreting its evidence."""
+    if not isinstance(record, dict) or record.get("schema") != SCHEMA_VERSION:
+        raise ValueError("unsupported NVD record schema")
+    kind = record.get("kind")
+    if not isinstance(kind, str) or kind not in (
+        "cve", "filtered_cve", "query_complete", "filtered_query_complete"
+    ):
+        raise ValueError("unsupported or missing NVD record kind")
+    query = record.get("query")
+    cpe = query.get("cpe_name") if isinstance(query, dict) else None
+    if not isinstance(cpe, str) or not cpe:
+        raise ValueError("incomplete NVD record query")
+    _validate_query_scope(query, kind)
+    if kind in ("cve", "filtered_cve"):
+        cve_id = record.get("id")
+        if not isinstance(cve_id, str) or not cve_id.startswith("CVE-"):
+            raise ValueError("incomplete NVD CVE record")
+        _validate_cve_evidence(record)
+    else:
+        count = record.get("cve_count")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError("incomplete NVD completion record")
+
+
 def parse_jsonl(text: str) -> list[dict[str, Any]]:
-    """Parse nvd-cve-summary/1 JSONL while preserving Unicode line separators."""
+    """Parse nvd-cve-summary/2 JSONL while preserving Unicode line separators."""
     records: list[dict[str, Any]] = []
     for line_number, raw in enumerate(text.lstrip("\ufeff").split("\n"), 1):
         if not raw.strip():
@@ -514,30 +539,13 @@ def parse_jsonl(text: str) -> list[dict[str, Any]]:
             record = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise ValueError(f"invalid JSONL at line {line_number}") from exc
-        if not isinstance(record, dict) or record.get("schema") != SCHEMA_VERSION:
-            raise ValueError(f"unsupported NVD record at line {line_number}")
-        query = record.get("query")
-        cpe = query.get("cpe_name") if isinstance(query, dict) else None
-        if not isinstance(cpe, str) or not cpe:
-            raise ValueError(f"incomplete NVD record at line {line_number}")
-        kind = record.get("kind", "cve")
-        if kind in ("cve", "filtered_cve"):
-            _validate_query_scope(query, kind)
-            cve_id = record.get("id")
-            if not isinstance(cve_id, str) or not cve_id.startswith("CVE-"):
-                raise ValueError(f"incomplete NVD CVE record at line {line_number}")
-            _validate_cve_evidence(record)
-        elif kind in ("query_complete", "filtered_query_complete"):
-            _validate_query_scope(query, kind)
-            count = record.get("cve_count")
-            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-                raise ValueError(f"incomplete NVD completion record at line {line_number}")
-        else:
-            # v1 allows additive record kinds; old consumers must remain forward-compatible.
-            continue
+        try:
+            _validate_record(record)
+        except ValueError as exc:
+            raise ValueError(f"{exc} at line {line_number}") from exc
         records.append(record)
     return sorted(records, key=lambda item: (
-        item["query"]["cpe_name"], item.get("kind", "cve"), item.get("id", "")
+        item["query"]["cpe_name"], item["kind"], item.get("id", "")
     ))
 
 
@@ -553,11 +561,14 @@ def select_cpe_records(
     cpes = sorted(set(cpe_names))
     if not cpes or not all(isinstance(cpe, str) and cpe.startswith("cpe:2.3:") for cpe in cpes):
         raise ValueError("cpe_names must contain explicit CPE 2.3 names")
-    rows = [row for row in records
-            if isinstance(row.get("query"), dict) and set(row["query"]) == {"cpe_name"}]
+    rows = []
+    for row in records:
+        _validate_record(row)
+        if row["kind"] in ("cve", "query_complete"):
+            rows.append(row)
     completions: dict[str, int] = {}
     for row in rows:
-        if row.get("kind") == "query_complete" and row.get("query", {}).get("cpe_name") in cpes:
+        if row["kind"] == "query_complete" and row["query"]["cpe_name"] in cpes:
             cpe = row["query"]["cpe_name"]
             count = row["cve_count"]
             if cpe in completions and completions[cpe] != count:
@@ -569,8 +580,8 @@ def select_cpe_records(
                 "cpe_names": cpes, "missing_cpe_names": missing}
     ids_by_cpe = {cpe: set() for cpe in cpes}
     for row in rows:
-        cpe = row.get("query", {}).get("cpe_name")
-        if row.get("kind", "cve") == "cve" and isinstance(cpe, str) and cpe in ids_by_cpe:
+        cpe = row["query"]["cpe_name"]
+        if row["kind"] == "cve" and cpe in ids_by_cpe:
             ids_by_cpe[cpe].add(row["id"])
     mismatched = [cpe for cpe in cpes if completions[cpe] != len(ids_by_cpe[cpe])]
     if mismatched:
@@ -796,7 +807,7 @@ def _build_parser() -> _AgentArgumentParser:
         prog="nvd_nist_known_vulns.py",
         description=(
             "Fetch known CVEs from the NVD CVE API 2.0 for CPE 2.3 names "
-            "and write nvd-cve-summary/1 JSONL."
+            "and write nvd-cve-summary/2 JSONL."
         ),
         epilog=(
             "exit status:\n"

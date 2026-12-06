@@ -1,7 +1,9 @@
 # Native pytest evidence
 
 CI writes `reports/pytest-events.jsonl` through the shared xprobe pytest adapter
-and preserves it with the JUnit report, including when tests fail. All Python matrix jobs use the adapter. The runtime the application remains stdlib-only.
+and preserves it with the JUnit report, including when tests fail. Linux test
+matrix jobs use the adapter; portability jobs preserve JUnit. Each job runs the
+suite once. The application runtime remains stdlib-only.
 
 For local runs, choose a fresh destination (existing evidence is never overwritten):
 
@@ -9,8 +11,8 @@ For local runs, choose a fresh destination (existing evidence is never overwritt
 uv run --locked pytest -p vendor.xprobe_pytest --xprobe-jsonl=reports/local-001.jsonl --xprobe-repository=myon-bioinformatics/nvd_nist_known_vulns
 ```
 
-The vendored adapter is byte-for-byte from xprobe commit
-`326acd667e13b21bf53ccc1590af960edf8cbf6c`, `scripts/xprobe_pytest.py`.
+The vendored adapter is byte-for-byte from `scripts/xprobe_pytest.py` at the
+xprobe commit recorded in `vendor.lock.json`.
 Its license lives alongside it in `vendor/`; `vendor.lock.json` records the source
 commit and SHA-256/Git blob hashes for both files. See
 [vendor automation](vendor-automation.md) for placement checks and update PRs.
@@ -29,7 +31,7 @@ Test names remain visible, and node hashes are not encryption. Reports are
 
 ## Explore downloaded reports
 
-Using an xprobe checkout at the same commit (replace paths with your locations):
+Using an xprobe checkout at the adapter's locked commit (replace paths with your locations):
 
 ```sh
 python /path/to/xprobe/xprobe.py --search '"outcome": "xfail"' --root /path/to/downloaded-reports --include '*.jsonl'

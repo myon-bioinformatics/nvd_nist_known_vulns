@@ -115,13 +115,13 @@ jobs:
           name: vendor-snapshot
           path: .
       - name: Verify resolved vendor snapshot
+        id: vendor_snapshot
         run: python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
       - name: Load verified vendored GHI (stdlib only)
         run: python -S vendor/gh_identity.py capabilities
-      - run: python -S -m py_compile nvd_nist_known_vulns.py
-      - run: python -S -m unittest discover -s tests -v
 
       - name: Record native pytest outcomes and JUnit
+        if: ${{ !cancelled() && steps.vendor_snapshot.outcome == 'success' }}
         run: uv run --locked pytest tests -p vendor.xprobe_pytest --xprobe-jsonl=reports/pytest-events.jsonl --xprobe-repository=myon-bioinformatics/nvd_nist_known_vulns --junitxml=reports/pytest-${{ matrix.python-version }}.xml
       - name: Preserve native observations
         if: always()
@@ -196,13 +196,9 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - name: Exercise stdlib runtime before dependency sync
-        run: python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v
       - name: Sync locked development environment
         run: uv sync --locked --python "${{ matrix.python }}"
       - name: Run portability tests with raw JUnit
-        env:
-          PYTHONPATH: build/shared
         run: uv run --locked pytest -q --junitxml=reports/portability-${{ matrix.os }}.xml
       - name: Preserve raw JUnit
         if: always()

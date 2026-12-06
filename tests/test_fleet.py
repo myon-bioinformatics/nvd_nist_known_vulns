@@ -1,7 +1,7 @@
 """🌐 Repository and CI contracts: vendor lock, parent pins, workflows, vendor evidence, xprobe adapter, Node parity.
 
-Shared checks come from the parent's vendor/fleet_check.py; stdlib unittest, also under pytest.
-Plain test functions are collected by pytest only (the locked lane, with PyYAML); unittest runs the classes.
+Shared checks come from the parent's vendor/fleet_check.py; CI runs pytest once per environment.
+The unittest classes also support focused local checks; plain functions need pytest and PyYAML.
 """
 from pathlib import Path
 import json
@@ -61,7 +61,7 @@ class FleetTests(unittest.TestCase):
         fleet.check_actions(ROOT)  # every other action: full SHA with its version comment
 
     def test_project_and_lock_declare_python311_without_runtime_dependencies(self):
-        self.assertEqual(fleet.python_floor(ROOT, job="test", workflow="ci.yml")[0], "3.11")  # pyproject == uv.lock, runtime matrix starts there
+        self.assertEqual(fleet.python_floor(ROOT, job="test", workflow="ci.yml")[0], "3.11")  # project and lock agree; CI versions stay at or above the floor
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["project"]["dependencies"], [])
         self.assertFalse(project["tool"]["uv"]["package"])
@@ -142,6 +142,14 @@ def test_public_vendor_ci_locked_without_repository_writes():
     assert test[download]['with']['name'] == 'vendor-snapshot'
     assert download < verify
     assert 'vendor_sync.py check' in test[verify]['run']
+    assert test[verify]['id'] == 'vendor_snapshot'
+    native = [s for s in test if 'uv run --locked pytest' in s.get('run', '')]
+    assert len(native) == 1
+    # A separate GHI capability failure must not prevent native test evidence;
+    # missing/unverified vendor inputs and cancellation must still stop execution.
+    assert native[0]['if'] == "${{ !cancelled() && steps.vendor_snapshot.outcome == 'success' }}"
+    assert '-p vendor.xprobe_pytest' in native[0]['run']
+    assert '--junitxml=reports/pytest-${{ matrix.python-version }}.xml' in native[0]['run']
     for steps, name in ((resolve, 'Preserve resolved vendor snapshot'), (test, 'Preserve vendor lock used by this run')):
         upload = next(s for s in steps if s.get('name') == name)
         assert upload['if'] == 'always()'
@@ -158,11 +166,10 @@ def test_public_vendor_ci_locked_without_repository_writes():
     text = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
     assert not any(word in text for word in ('VENDOR_UPDATE_TOKEN', 'VENDOR_UPDATES_ENABLED', 'GH_TOKEN', 'git push', 'git commit', 'gh pr', 'continue-on-error', 'vendor-mode', 'vendor-promotion.json'))
     assert not (ROOT / '.github/workflows/runtime-compatibility.yml').exists()
-    assert 'python -S -m unittest discover -s tests -v' in fleet.workflow_job(ROOT, 'test')
-    portability = fleet.workflow_job(ROOT, 'portability')
-    assert 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v' in portability
-    assert 'uv run --locked pytest' in fleet.workflow_job(ROOT, 'test')
-    assert 'uv run --locked pytest' in portability
+    for job in ('test', 'portability'):
+        commands = [step.get('run', '') for step in jobs[job]['steps']]
+        assert sum('uv run --locked pytest' in command for command in commands) == 1
+        assert not any('-m unittest' in command or '-m py_compile' in command for command in commands)
     assert 'python -m pytest' not in text
     project = (ROOT / 'pyproject.toml').read_text(encoding='utf-8')
     assert 'pythonpath = ["."]' in project
@@ -179,8 +186,6 @@ def test_supported_runtime_versions_keep_existing_os_coverage():
         {'os': 'windows-latest', 'python': '3.11'},
         {'os': 'macos-15-intel', 'python': '3.11'},
         {'os': 'macos-latest', 'python': '3.15'}]
-    assert any(s.get('run') == 'python -S -m unittest discover -s tests -p test_nvd_nist_known_vulns.py -v'
-               for s in runtime['steps'])
     assert workflow['permissions'] == {'contents': 'read'}
     assert workflow['on']['schedule'] == [{'cron': '30 19 * * *'}]
     assert jobs['follow-main']['with']['check'] == 'uv run --locked pytest tests -q'
