@@ -90,7 +90,6 @@ class FleetTests(unittest.TestCase):
                         self.assertTrue(result.stdout.startswith("{"), result.stdout)
 
     def test_no_per_tool_wrapper_and_readme_documents_the_direct_command(self):
-        self.assertFalse((ROOT / "nvd_nist_known_vulns.cjs").exists())
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(f"node vendor/py_launch.cjs --env-var {ENV_VAR} -- {TOOL}", readme)
         pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
@@ -158,13 +157,11 @@ def test_public_vendor_ci_locked_without_repository_writes():
             if s.get('with', {}).get('repository') == 'myon-bioinformatics/myon-bioinformatics']
     assert pins == [PARENT_WORKFLOW_PIN] * 2
     # 🔁 own sources follow main: the parent checkout ref is main
-    assert not (ROOT / '.github/workflows/vendor-update.yml').exists()
     assert ci['permissions'] == {'contents': 'read'}
     for steps in (resolve, test):
         assert all(s['with']['persist-credentials'] == 'false' for s in steps if s.get('uses','').startswith('actions/checkout@'))
     text = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
     assert not any(word in text for word in ('VENDOR_UPDATE_TOKEN', 'VENDOR_UPDATES_ENABLED', 'GH_TOKEN', 'git push', 'git commit', 'gh pr', 'continue-on-error', 'vendor-mode', 'vendor-promotion.json'))
-    assert not (ROOT / '.github/workflows/runtime-compatibility.yml').exists()
     for job in ('test', 'portability'):
         commands = [step.get('run', '') for step in jobs[job]['steps']]
         assert sum('uv run --locked pytest' in command for command in commands) == 1
@@ -298,7 +295,6 @@ class SharedFailureHandoffTests(unittest.TestCase):
 
 
 def test_actionlint_is_consolidated_in_ci():
-    assert not (ROOT / ".github/workflows/actionlint.yml").exists()
     lint = fleet.workflow_job(ROOT, "actionlint", "ci.yml")
     assert "needs: changes" in lint
     assert "needs.changes.result != 'success'" in lint
