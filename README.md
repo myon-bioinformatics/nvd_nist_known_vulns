@@ -8,7 +8,7 @@
 
 [Icon](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/icon.png) · [Favicon](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/favicon.png)
 
-**Python support:** Python 3.11+, declared in `pyproject.toml`; CI tests Python 3.11, 3.12 and 3.15.
+**Python support:** Python 3.12+, declared in `pyproject.toml`; CI tests Python 3.12 and 3.15.
 ✅ 3.12 confirmed by SHA comparison / 🧪 built and tested on the newest 3.x / ⭐ recommended: the newest 3.x.
 Single-file, Python-standard-library client for the NVD CVE API 2.0. It fetches vulnerabilities for CPE 2.3 names and emits deterministic JSON Lines suitable for CLI use, CI, offline processing, and cross-repository adapters.
 
@@ -300,7 +300,7 @@ When `--cpe` is provided, it replaces the CPE names from `config.ini`. Without i
 ## Runtime and development Python policy
 
 The standard-library runtime, including standalone and vendored copies, supports
-Python 3.11+. Development/test environments use the same floor and a committed
+Python 3.12+. Development/test environments use the same floor and a committed
 uv lock. CI runs pytest once per OS/Python job; its CLI subprocess tests use
 `python -S`. For local development:
 
@@ -310,10 +310,10 @@ uv run --locked pytest
 ```
 
 `pyproject.toml` is the canonical Python requirement and development dependency
-definition: `project.requires-python = ">=3.11"` applies to source runtime support
+definition: `project.requires-python = ">=3.12"` applies to source runtime support
 as well as development. The runtime has no third-party dependencies, and
 the `dev` dependency group in `pyproject.toml` lists the test-only tools. A copied `.py` file does
-not read project metadata; consumers must select Python 3.11+ themselves. This
+not read project metadata; consumers must select Python 3.12+ themselves. This
 policy does not update consumers' vendored files or interpreter settings.
 
 On Node 26+, run the tool through the pinned shared launcher directly; there is
@@ -324,7 +324,7 @@ node vendor/py_launch.cjs --env-var NVD_NIST_KNOWN_VULNS_PYTHON -- nvd_nist_know
 ```
 
 The launcher still probes for Python 3.9+; that discovery threshold is not this
-tool's support policy. Set `NVD_NIST_KNOWN_VULNS_PYTHON` to a Python 3.11+
+tool's support policy. Set `NVD_NIST_KNOWN_VULNS_PYTHON` to a Python 3.12+
 executable for supported use. A Node older than 26 exits 2. The launcher and its
 vendor pin are unchanged.
 
@@ -332,7 +332,7 @@ CI pins setup-uv v10.4.1 by full commit SHA, gets Python from it
 (`actions/setup-python` is not used), and uses the latest uv. Setup actions
 using Node 24 require runner 2.327.1 or newer (GitHub-hosted runners are used).
 
-CI tests Python 3.12 and 3.15 on Linux, Python 3.11 on Windows and Intel macOS,
+CI tests Python 3.12 and 3.15 on Linux, Python 3.12 on Windows and Intel macOS,
 and Python 3.15 on ARM macOS. All use locked uv environments; raw JUnit reports
 from the test and portability jobs are required by the identity collector.
 

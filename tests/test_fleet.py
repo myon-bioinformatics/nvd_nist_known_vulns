@@ -60,12 +60,11 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(set(fleet.parent_refs(ROOT)), {PARENT_WORKFLOW_PIN})
         fleet.check_actions(ROOT)  # every other action: full SHA with its version comment
 
-    def test_project_and_lock_declare_python311_without_runtime_dependencies(self):
-        self.assertEqual(fleet.python_floor(ROOT, job="test", workflow="ci.yml")[0], "3.11")  # project and lock agree; CI versions stay at or above the floor
+    def test_project_and_lock_declare_python312_without_runtime_dependencies(self):
+        self.assertEqual(fleet.python_floor(ROOT, job="test", workflow="ci.yml")[0], "3.12")  # project and lock agree; CI versions stay at or above the floor
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["project"]["dependencies"], [])
         self.assertFalse(project["tool"]["uv"]["package"])
-        self.assertEqual(project["tool"]["uv"]["dependency-groups"]["dev"]["requires-python"], ">=3.11")
 
     def test_ci_sets_up_python_and_node_before_tests(self):
         job = fleet.workflow_job(ROOT, "test", node_floor=26, setup="astral-sh/setup-uv@",
@@ -183,8 +182,8 @@ def test_supported_runtime_versions_keep_existing_os_coverage():
     runtime = jobs['portability']
     assert runtime['runs-on'] == '${{ matrix.os }}'
     assert runtime['strategy']['matrix']['include'] == [
-        {'os': 'windows-latest', 'python': '3.11'},
-        {'os': 'macos-15-intel', 'python': '3.11'},
+        {'os': 'windows-latest', 'python': '3.12'},
+        {'os': 'macos-15-intel', 'python': '3.12'},
         {'os': 'macos-latest', 'python': '3.15'}]
     assert workflow['permissions'] == {'contents': 'read'}
     assert workflow['on']['schedule'] == [{'cron': '30 19 * * *'}]

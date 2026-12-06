@@ -1,11 +1,11 @@
 # Focused standard-library test discovery
 
-Run from this repository root with Python 3.11 or newer. These commands use
+Run from this repository root with Python 3.12 or newer. These commands use
 Python’s built-in test runner; the listed checks need no third-party Python
 package or browser installation. `-S` disables automatic `site` initialization
 and its usual site-packages path additions; it is not a complete isolation boundary.
 
-The runtime and uv/pytest development environment share the Python 3.11+ floor
+The runtime and uv/pytest development environment share the Python 3.12+ floor
 declared in `pyproject.toml`. The runtime remains independent of the development
 dependencies. CI runs the full suite once through pytest; these commands are
 optional focused checks for local development.
