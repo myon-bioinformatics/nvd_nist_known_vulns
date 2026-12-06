@@ -102,7 +102,7 @@ class FleetTests(unittest.TestCase):
             self.skipTest("requires the workflow full-SHA parent checkout")
         commands = fleet.vendor_staging(ROOT)
         self.assertEqual(len(commands), 2)
-        self.assertTrue(all("--kind locked" in command for command in commands), commands)
+        self.assertTrue(all("--kind" not in command for command in commands), commands)
 
     @needs_node
     def test_node_matches_python(self):
