@@ -323,10 +323,8 @@ no per-tool `.cjs` wrapper:
 node vendor/py_launch.cjs --env-var NVD_NIST_KNOWN_VULNS_PYTHON -- nvd_nist_known_vulns.py --help
 ```
 
-The launcher still probes for Python 3.9+; that discovery threshold is not this
-tool's support policy. Set `NVD_NIST_KNOWN_VULNS_PYTHON` to a Python 3.12+
-executable for supported use. A Node older than 26 exits 2. The launcher and its
-vendor pin are unchanged.
+The launcher requires Python 3.12+. Set `NVD_NIST_KNOWN_VULNS_PYTHON` to pick the
+executable. A Node older than 26 exits 2.
 
 CI pins setup-uv v10.4.1 by full commit SHA, gets Python from it
 (`actions/setup-python` is not used), and uses the latest uv. Setup actions
