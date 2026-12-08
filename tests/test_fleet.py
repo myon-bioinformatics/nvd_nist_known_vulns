@@ -26,8 +26,8 @@ SOURCES = {
     "vendor/gh_identity.py": (GHI, "gh_identity.py"),
     "vendor/gh_identity-LICENSE": (GHI, "LICENSE"),
     "vendor/myon-bioinformatics-LICENSE": (fleet.PARENT, "LICENSE"),
-    "vendor/py_launch.cjs": (fleet.PARENT, "py_launch.cjs"),
-    "vendor/fleet_check.py": (fleet.PARENT, "fleet_check.py"),
+    "vendor/py_launch.cjs": (fleet.PARENT, "tools/py_launch.cjs"),
+    "vendor/fleet_check.py": (fleet.PARENT, "tools/fleet_check.py"),
     "vendor/cli_args.py": ("myon-bioinformatics/cli_args", "cli_args.py"),
     "vendor/cli_args-LICENSE": ("myon-bioinformatics/cli_args", "LICENSE"),
 }
@@ -96,7 +96,7 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(pkg["engines"]["node"], ">=26")
 
     def test_vendor_evidence_staging_uses_locked_bytes_and_fails_closed(self):
-        if not (ROOT / ".vendor-sync-tools/vendor_stage.py").is_file():
+        if not (ROOT / ".vendor-sync-tools/tools/vendor_stage.py").is_file():
             self.skipTest("requires the workflow full-SHA parent checkout")
         commands = fleet.vendor_staging(ROOT)
         self.assertEqual(len(commands), 2)
@@ -133,7 +133,7 @@ def test_public_vendor_ci_locked_without_repository_writes():
     assert not any('vendor_sync.py update' in s.get('run', '') for steps in (resolve, test) for s in steps)
     commands = [s.get('run', '') for s in resolve]
     assert [c for c in commands if 'vendor_sync.py' in c] == [
-        'python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json'
+        'python -S .vendor-sync-tools/tools/vendor_sync.py recreate --manifest vendor.lock.json'
     ]
     download = next(i for i,s in enumerate(test) if s.get('uses', '').startswith('actions/download-artifact@'))
     verify = next(i for i,s in enumerate(test) if s.get('name') == 'Verify resolved vendor snapshot')
