@@ -18,13 +18,11 @@ from scripts.cli_support import ROOT, cli_args
 fleet = cli_args.load_vendored("nvd_nist_known_vulns_fleet_check", ROOT / "vendor/fleet_check.py")
 
 PARENT_WORKFLOW_PIN = "main"  # 🔁 own sources follow main (2026-11-28)
-XPROBE, GHI = "myon-bioinformatics/xprobe", "myon-bioinformatics/gh_identity"
+XPROBE = "myon-bioinformatics/xprobe"
 # Every locked row's origin; a row from these repositories that is not listed here fails.
 SOURCES = {
     "vendor/xprobe_pytest.py": (XPROBE, "scripts/xprobe_pytest.py"),
     "vendor/xprobe-LICENSE": (XPROBE, "LICENSE"),
-    "vendor/gh_identity.py": (GHI, "gh_identity.py"),
-    "vendor/gh_identity-LICENSE": (GHI, "LICENSE"),
     "vendor/myon-bioinformatics-LICENSE": (fleet.PARENT, "LICENSE"),
     "vendor/py_launch.cjs": (fleet.PARENT, "tools/py_launch.cjs"),
     "vendor/fleet_check.py": (fleet.PARENT, "tools/fleet_check.py"),
@@ -57,6 +55,10 @@ needs_node = unittest.skipIf(fleet.node() is None, "Node 26+ not available (set 
 class FleetTests(unittest.TestCase):
     def test_vendor_lock_matches_checked_in_bytes_and_accepted_commits(self):
         self.assertEqual(set(fleet.check_lock(ROOT, sources=SOURCES)), set(SOURCES))
+        retired = {"vendor/gh_identity.py", "vendor/gh_identity-LICENSE"}
+        lock = json.loads((ROOT / "vendor.lock.json").read_text(encoding="utf-8"))
+        self.assertTrue(retired.isdisjoint(row["destination"] for row in lock["files"]))
+        self.assertFalse(any((ROOT / path).exists() for path in retired))
 
     def test_parent_workflow_references_use_reviewed_rollout_commit(self):
         self.assertEqual(set(fleet.parent_refs(ROOT)), {PARENT_WORKFLOW_PIN})
@@ -72,7 +74,7 @@ class FleetTests(unittest.TestCase):
         job = fleet.workflow_job(ROOT, "test", node_floor=26, setup="astral-sh/setup-uv@",
                                  inputs=('python-version: "${{ matrix.python-version }}"', "activate-environment: true"))
         self.assertLess(job.index("actions/setup-node@"), job.index("uv run --locked pytest"))
-        self.assertIn("python -S vendor/gh_identity.py capabilities", job)
+        self.assertNotIn("vendor/gh_identity.py", job)
         self.assertNotIn("node_major=", job)
 
     def test_benchmark_parity_in_both_interpreter_modes(self):
@@ -145,8 +147,7 @@ def test_public_vendor_ci_locked_without_repository_writes():
     assert test[verify]['id'] == 'vendor_snapshot'
     native = [s for s in test if 'uv run --locked pytest' in s.get('run', '')]
     assert len(native) == 1
-    # A separate GHI capability failure must not prevent native test evidence;
-    # missing/unverified vendor inputs and cancellation must still stop execution.
+    # Missing/unverified vendor inputs and cancellation must stop execution.
     assert native[0]['if'] == "${{ !cancelled() && steps.vendor_snapshot.outcome == 'success' }}"
     assert '-p vendor.xprobe_pytest' in native[0]['run']
     assert '--junitxml=reports/pytest-${{ matrix.python-version }}.xml' in native[0]['run']
