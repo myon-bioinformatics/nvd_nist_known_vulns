@@ -22,7 +22,7 @@
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "ref": "main",
-      "commit": "b5be0e3a50e42196e1a163b784c60df0c1d9179c",
+      "commit": "7c10a7f187e72cf7bc697a18a584e3f742c5e279",
       "source": "LICENSE",
       "destination": "vendor/myon-bioinformatics-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
@@ -31,7 +31,7 @@
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "ref": "main",
-      "commit": "5913e123582d1f2d6bc95c031a432495c1587d45",
+      "commit": "7c10a7f187e72cf7bc697a18a584e3f742c5e279",
       "source": "tools/py_launch.cjs",
       "destination": "vendor/py_launch.cjs",
       "blob_sha": "28cb9335886aba665592ad249d720956e4072a28",
@@ -40,7 +40,7 @@
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "ref": "main",
-      "commit": "5913e123582d1f2d6bc95c031a432495c1587d45",
+      "commit": "7c10a7f187e72cf7bc697a18a584e3f742c5e279",
       "source": "tools/fleet_check.py",
       "destination": "vendor/fleet_check.py",
       "blob_sha": "56fca8e7c0b4b6f865c6c000a7e39254528938b5",
@@ -67,11 +67,11 @@
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "ref": "main",
-      "commit": "5c2e011771d75ba7473381bb606bce4d7e88fce4",
+      "commit": "7c10a7f187e72cf7bc697a18a584e3f742c5e279",
       "source": "templates/agents/nvd_nist_known_vulns.md",
       "destination": "AGENTS.md",
-      "blob_sha": "9433dd233f5881559bb59a8fcda412243b22eb37",
-      "sha256": "c9c4e3ce06a0db3c0dc39dbb97e8c59dd49f4989dbf372b9e167444129fcf5c6"
+      "blob_sha": "d2fcb267c9980c94ab141f6d1c28db4784e6414a",
+      "sha256": "8e193e23ecb65985efb60298b4efbaa80214f95e87feaf92830e981c55a05a01"
     }
   ]
 }
