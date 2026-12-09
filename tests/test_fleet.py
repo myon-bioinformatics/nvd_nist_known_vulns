@@ -28,6 +28,7 @@ SOURCES = {
     "vendor/myon-bioinformatics-LICENSE": (fleet.PARENT, "LICENSE"),
     "vendor/py_launch.cjs": (fleet.PARENT, "tools/py_launch.cjs"),
     "vendor/fleet_check.py": (fleet.PARENT, "tools/fleet_check.py"),
+    "AGENTS.md": (fleet.PARENT, "templates/AGENTS.md"),
     "vendor/cli_args.py": ("myon-bioinformatics/cli_args", "cli_args.py"),
     "vendor/cli_args-LICENSE": ("myon-bioinformatics/cli_args", "LICENSE"),
 }
@@ -36,6 +37,7 @@ SOURCES = {
 ACCEPTED = {
     "vendor/py_launch.cjs",
     "vendor/fleet_check.py",
+    "AGENTS.md",  # 📜 the parent's canonical template
     "vendor/xprobe_pytest.py",
     "vendor/xprobe-LICENSE",
     "vendor/cli_args.py",
