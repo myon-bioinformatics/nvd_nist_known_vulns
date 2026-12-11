@@ -5,6 +5,7 @@ on:
     branches: [main]
   schedule:
     - cron: "30 19 * * *"  # Existing follow-main schedule.
+    - cron: "30 0-18,20-23 * * *"  # 📜 hourly: follow main only when the parent's AGENTS.md template moved
 permissions:
   contents: read
 concurrency:
@@ -30,6 +31,7 @@ jobs:
             {"script":"-c","args":["import json, nvd_nist_known_vulns as nvd; print(json.dumps(nvd.parse_cpe_name('cpe:2.3:a:example:demo:1.0:*:*:*:*:*:*:*'), sort_keys=True))"]}
 
   changes:
+    if: github.event.schedule != '30 0-18,20-23 * * *'
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-change-detection.yml@main
@@ -155,7 +157,7 @@ jobs:
 
   actionlint:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.workflow_changed != 'false') }}
+    if: ${{ !cancelled() && ((needs.changes.result != 'success' || needs.changes.outputs.workflow_changed != 'false')) && github.event.schedule != '30 0-18,20-23 * * *' }}
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
@@ -221,5 +223,6 @@ jobs:
     permissions:
       contents: write
     with:
+      agents-check-cron: "30 0-18,20-23 * * *"
       node-version: "26.15.0"
       check: uv run --locked pytest tests -q

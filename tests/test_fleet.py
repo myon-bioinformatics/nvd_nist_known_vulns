@@ -195,7 +195,7 @@ def test_supported_runtime_versions_keep_existing_os_coverage():
     assert '--python' not in native['run']
     assert runtime['steps'].index(setup) < runtime['steps'].index(sync) < runtime['steps'].index(native)
     assert workflow['permissions'] == {'contents': 'read'}
-    assert workflow['on']['schedule'] == [{'cron': '30 19 * * *'}]
+    assert workflow['on']['schedule'] == [{'cron': '30 19 * * *'}, {'cron': '30 0-18,20-23 * * *'}]
     assert jobs['follow-main']['with']['check'] == 'uv run --locked pytest tests -q'
     assert jobs['follow-main']['if'] == "github.event_name == 'schedule'"
 
