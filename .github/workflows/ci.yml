@@ -5,6 +5,7 @@ on:
     branches: [main]
   schedule:
     - cron: "30 19 * * *"  # Existing follow-main schedule.
+    - cron: "30 0-18,20-23 * * *"  # 📜 hourly: follow main only when the parent's AGENTS.md template moved
 permissions:
   contents: read
 concurrency:
@@ -13,7 +14,7 @@ concurrency:
 jobs:
   python-result-parity:
     name: Python result parity
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.event.schedule != '30 0-18,20-23 * * *' }}
     permissions:
       contents: read
     runs-on: ubuntu-26.04
@@ -30,12 +31,13 @@ jobs:
             {"script":"-c","args":["import json, nvd_nist_known_vulns as nvd; print(json.dumps(nvd.parse_cpe_name('cpe:2.3:a:example:demo:1.0:*:*:*:*:*:*:*'), sort_keys=True))"]}
 
   changes:
+    if: github.event.schedule != '30 0-18,20-23 * * *'
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-change-detection.yml@main
 
   resolve-vendor:
-    if: needs.changes.outputs.product_changed == 'true'
+    if: ${{ (needs.changes.outputs.product_changed == 'true') && github.event.schedule != '30 0-18,20-23 * * *' }}
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -78,7 +80,7 @@ jobs:
 
   test:
     timeout-minutes: 30
-    if: needs.changes.outputs.product_changed == 'true'
+    if: ${{ (needs.changes.outputs.product_changed == 'true') && github.event.schedule != '30 0-18,20-23 * * *' }}
     needs: [changes, resolve-vendor]
     runs-on: ubuntu-latest
     strategy:
@@ -155,7 +157,7 @@ jobs:
 
   actionlint:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.workflow_changed != 'false') }}
+    if: ${{ (!cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.workflow_changed != 'false')) && github.event.schedule != '30 0-18,20-23 * * *' }}
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
@@ -164,7 +166,7 @@ jobs:
 
   portability:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.product_changed == 'true' }}
+    if: ${{ (!cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.product_changed == 'true') && github.event.schedule != '30 0-18,20-23 * * *' }}
     name: Locked development (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -203,7 +205,7 @@ jobs:
 
   failure-identity:
     needs: [changes, resolve-vendor, test, actionlint, python-result-parity, portability]
-    if: ${{ !cancelled() && (needs.changes.outputs.product_changed == 'true' || contains(needs.*.result, 'failure')) }}
+    if: ${{ (!cancelled() && (needs.changes.outputs.product_changed == 'true' || contains(needs.*.result, 'failure'))) && github.event.schedule != '30 0-18,20-23 * * *' }}
     permissions:
       contents: read
       actions: read
@@ -221,5 +223,6 @@ jobs:
     permissions:
       contents: write
     with:
+      agents-check-cron: "30 0-18,20-23 * * *"
       node-version: "26.15.0"
       check: uv run --locked pytest tests -q
