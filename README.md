@@ -98,6 +98,18 @@ NVD_API_KEY=... python nvd_nist_known_vulns.py
 
 The module is intentionally kept as one stdlib-only file. Other repositories may import `api_call`, `iter_cve_pages`, `format_cve_data`, `fetch_cves`, `calculate_cvss_base`, `parse_cpe_name`, `suggest_cpe_names`, `parse_jsonl`, `read_jsonl`, or `select_cpe_records`. The JSONL helpers validate completion evidence, distinguish an unmeasured/incomplete CPE from a measured zero-result CPE, and deduplicate a CVE that matches multiple selected CPEs. Network access is isolated from normalization so consumers can use captured NVD JSON fixtures in tests. `calculate_cvss_base` is pure and offline; it implements FIRST CVSS v2 / v3.0 / v3.1 base equations and rejects v4 MacroVector lookup vectors. `parse_cpe_name` parses CPE 2.3 strings into structured component attributes (part, vendor, product, version, etc.) and unescapes formatted values. `suggest_cpe_names` uses stdlib `difflib.get_close_matches` for spelling suggestions only.
 
+### Local configuration security observation (RFP handoff)
+
+The redacted configuration observation from [xprobe's pinned source](https://github.com/myon-bioinformatics/xprobe/blob/c88b704d9614bba887c36736419cdb108cd9a721/xprobe.py) is also available as offline functions:
+
+- `inspect_text(text)` reports matching key names, headers and URL schemes with coordinates, never their values or snippets.
+- `inspect_environment(environ)` accepts an explicit mapping and reports presence, not values; it does not read the process environment itself.
+- `scan_config(root, search_files=xprobe.search_files)` uses the caller's existing generic file-search capability. It returns redacted findings with distinct errors, skips and truncation; it does not implement a second file walker or require xprobe for NVD operation.
+
+These are heuristic observations, not a complete secret detector or proof of a vulnerability. Treat source names, key names and findings as potentially sensitive. A missing finding does not prove safety; review incomplete observations separately. No network requests are made by these functions. The existing NVD CLI and CVE evidence contract are unchanged.
+
+The provider-side acceptance and existing consumer migration are separate steps. The original xprobe APIs must not be removed until the replacement is verified and the consumer inventory has been checked.
+
 ### Known-issue and remediation evidence
 
 NVD is a reusable source of published knowledge about software problems, affected
