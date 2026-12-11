@@ -1155,5 +1155,87 @@ def test_multiple_cpes_deduplicate_shared_ids_and_check_each_count():
     assert nvd.select_cpe_records(rows,names)['mismatched_cpe_names']==[names[-1]]
 
 
+class SecurityConfigObservationTests(unittest.TestCase):
+    """Transferred xprobe contracts: redaction, coordinates, explicit environment and search."""
+    def test_redacted_header_secret_and_url_observations(self):
+        cases = [
+            ("Authorization: Bearer sentinel-secret", "header", "Authorization"),
+            ("API_TOKEN=sentinel-secret", "secret_like", "API_TOKEN"),
+            ('"password": "sentinel-secret"', "secret_like", "password"),
+            ("DOCKER_HOST=tcp://host:2375", "configuration", "DOCKER_HOST"),
+            ("url=https://user:sentinel-secret@host/a?token=sentinel-secret", "url", "https://"),
+            ("Cookie: sid=sentinel-secret", "header", "Cookie"),
+        ]
+        for text, category, key in cases:
+            with self.subTest(category=category, key=key):
+                report = nvd.inspect_text(text)
+                self.assertTrue(any(r["category"] == category and r["key"] == key
+                                    for r in report["findings"]))
+                self.assertNotIn("sentinel-secret", json.dumps(report))
+                for row in report["findings"]:
+                    self.assertEqual(row["value"], "<redacted>")
+                    self.assertFalse({"text", "match"} & row.keys())
+
+    def test_text_coordinates_and_limits(self):
+        text = "ordinary words\r\nport=8080\nHOST=localhost"
+        report = nvd.inspect_text(text, source="fixture", max_findings=2)
+        self.assertEqual([r["line"] for r in report["findings"]], [2, 3])
+        self.assertTrue(all(r["column"] == 1 and r["source"] == "fixture"
+                            for r in report["findings"]))
+        self.assertFalse(report["truncated"])
+        self.assertTrue(nvd.inspect_text(text, max_findings=1)["truncated"])
+        self.assertEqual(nvd.inspect_text("a=1")["findings"], [])
+        with self.assertRaises(TypeError):
+            nvd.inspect_text(b"raw")
+        for cap in (0, True, -1, 1.5):
+            with self.subTest(cap=cap), self.assertRaises(ValueError):
+                nvd.inspect_text(text, max_findings=cap)
+
+    def test_environment_explicit_and_redacted(self):
+        with mock.patch.dict(nvd.os.environ, {"UNRELATED_SENTINEL": "do-not-read"}):
+            rows = nvd.inspect_environment(
+                {"PORT": "8080", "TOKEN": "sentinel-secret", "EMPTY": "", "ordinary": "x"}
+            )
+        self.assertEqual([r["key"] for r in rows], ["EMPTY", "PORT", "TOKEN"])
+        self.assertEqual([r["present"] for r in rows], [False, True, True])
+        self.assertNotIn("sentinel-secret", json.dumps(rows))
+        self.assertNotIn("UNRELATED_SENTINEL", json.dumps(rows))
+        self.assertTrue(all(r["value"] == "<redacted>" for r in rows))
+        with self.assertRaises(TypeError):
+            nvd.inspect_environment({"PORT": 1})
+
+    def test_scan_delegates_and_preserves_incomplete_evidence(self):
+        raw = {"matches": [
+            {"path": ".env", "line": 3, "text": "TOKEN=sentinel-secret"},
+            {"path": ".env", "line": 3, "text": "TOKEN=sentinel-secret"},
+            {"path": "a.yaml", "line": 7, "text": "port: 8080"},
+        ], "skipped": [{"path": "binary.env", "reason": "binary"}],
+               "errors": [{"path": "bad.env", "reason": "PermissionError"}], "truncated": False}
+        search = mock.Mock(return_value=raw)
+        report = nvd.scan_config("fixture", search_files=search, max_findings=2)
+        search.assert_called_once()
+        args, kwargs = search.call_args
+        self.assertEqual(args[0], "fixture")
+        self.assertTrue(kwargs["regex"])
+        self.assertTrue(kwargs["include_hidden"])
+        self.assertIn(".git", kwargs["exclude_dirs"])
+        self.assertEqual(kwargs["max_matches"], 3)
+        self.assertEqual([(r["source"], r["line"]) for r in report["findings"]],
+                         [(".env", 3), ("a.yaml", 7)])
+        self.assertEqual(report["errors"], raw["errors"])
+        self.assertEqual(report["skipped"], raw["skipped"])
+        self.assertFalse(report["truncated"])
+        self.assertNotIn("sentinel-secret", json.dumps(report))
+        capped = nvd.scan_config("fixture", search_files=search, max_findings=1)
+        self.assertEqual(capped["truncation_reason"], "finding_limit")
+        self.assertTrue(capped["truncated"])
+        search.return_value = {**raw, "truncated": True}
+        incomplete = nvd.scan_config("fixture", search_files=search, max_findings=5)
+        self.assertTrue(incomplete["truncated"])
+        self.assertEqual(incomplete["truncation_reason"], "candidate_limit")
+        with self.assertRaises(ValueError):
+            nvd.scan_config("fixture", search_files=search, max_findings=0)
+
+
 if __name__ == "__main__":
     unittest.main()
