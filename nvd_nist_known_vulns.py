@@ -40,6 +40,124 @@ _CVSS2_CIA = {"C": Decimal("0.660"), "P": Decimal("0.275"), "N": Decimal("0")}
 _last_request_at: float | None = None
 
 
+# Security configuration observation; transferred from xprobe c88b704d9614bba887c36736419cdb108cd9a721.
+# Keep generic traversal with the supplied search capability and never emit values.
+_HEADER_WORDS = frozenset(('authorization', 'proxy-authorization', 'cookie',
+                          'set-cookie', 'content-type', 'x-api-key'))
+_KEY_PHRASES = ('secret', 'token', 'password', 'passwd', 'credential', 'api_key',
+                'apikey', 'private_key', 'access_key', 'connection_string')
+_CONFIG_WORDS = ('host', 'port', 'url', 'endpoint', 'path', 'proxy', 'docker',
+                 'goma', 'compiler', 'database', 'debug', 'timeout', 'python',
+                 'node', 'flutter', 'dart')
+_SCHEMES = ('http', 'https', 'postgres', 'postgresql', 'mysql', 'redis', 'amqp',
+            'amqps', 'mongodb', 'sqlite', 'file', 'ftp', 's3')
+_ASSIGNMENT = re.compile(r'''(?<![\w-])["']?([A-Za-z_][\w.-]*)["']?\s*[:=]\s*([^\r\n,}]*)''')
+_URL = re.compile(r'\b(' + '|'.join(_SCHEMES) + r')://[^\s<>"\']*', re.I)
+_DEFAULT_INCLUDE = ('*.py', '*.toml', '*.ini', '*.cfg', '*.conf', '*.json',
+                    '*.yaml', '*.yml', '*.env', '.env*', 'Dockerfile*', '*.sh',
+                    '*.ps1', '*.txt', '*.md')
+_DEFAULT_EXCLUDE = ('.git', '.venv', 'venv', 'node_modules', '__pycache__',
+                    'build', 'dist')
+
+def _config_finding_limit(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError('max_findings must be a positive integer')
+
+
+def _key_category(key):
+    lowered = key.lower().replace('-', '_')
+    if key.lower() in _HEADER_WORDS:
+        return 'header'
+    if any(word in lowered for word in _KEY_PHRASES):
+        return 'secret_like'
+    if any(word in lowered for word in _CONFIG_WORDS) or key.isupper():
+        return 'configuration'
+    return None
+
+
+def inspect_text(text, *, source='<text>', max_findings=1000):
+    """Discover dictionary-based config/header/URL evidence without values.
+
+    Heuristic line scanner, not a parser or a complete secret detector. Raw
+    values, snippets, credential userinfo and query strings are never returned.
+    'secret_like' means a matching key name, not proof of a credential.
+    """
+    if not isinstance(text, str) or not isinstance(source, str):
+        raise TypeError('text and source must be strings')
+    _config_finding_limit(max_findings)
+    rows = []
+    for number, line in enumerate(text.splitlines(), 1):
+        evidence = []
+        for match in _ASSIGNMENT.finditer(line):
+            key = match.group(1)
+            category = _key_category(key)
+            if category:
+                evidence.append({'column': match.start(1) + 1, 'category': category,
+                                 'key': key, 'value': '<redacted>'})
+        for match in _URL.finditer(line):
+            evidence.append({'column': match.start() + 1, 'category': 'url',
+                             'key': match.group(1).lower() + '://',
+                             'value': '<redacted>'})
+        for item in sorted(evidence, key=lambda v: (v['column'], v['category'])):
+            if len(rows) == max_findings:
+                return {'findings': rows, 'truncated': True}
+            rows.append({'source': source, 'line': number, **item})
+    return {'findings': rows, 'truncated': False}
+
+
+def inspect_environment(environ):
+    """Inspect an explicitly supplied mapping; return only recognized names.
+
+    Never reads os.environ itself and never returns environment values. Values
+    are used only to report empty/present status. No raw environment dump.
+    """
+    rows = []
+    for key in sorted(environ):
+        if not isinstance(key, str) or not isinstance(environ[key], str):
+            raise TypeError('environment names and values must be strings')
+        category = _key_category(key)
+        if category:
+            rows.append({'key': key, 'category': category,
+                         'present': bool(environ[key]), 'value': '<redacted>'})
+    return rows
+
+
+def scan_config(root, *, search_files, include=_DEFAULT_INCLUDE, exclude_dirs=_DEFAULT_EXCLUDE,
+                include_hidden=True, max_bytes=1_000_000, max_findings=1000):
+    """Search config evidence with glob filters and bounded, redacted results.
+
+    Supply the generic xprobe.search_files capability explicitly; this module
+    does not import xprobe, duplicate file traversal, or require it for NVD use.
+    Hidden configuration files such as .env are included, but .git and generated
+    trees are excluded. Sorted traversal, UTF-8 decoding, no symlink following;
+    skips/errors/truncation stay distinct from absence of evidence.
+    """
+    _config_finding_limit(max_findings)
+    # One match per relevant line. The generic search cap bounds the lines kept
+    # in memory; inspecting each line can produce multiple redacted findings.
+    selector = r'(?i)^.*(?:[A-Za-z_][\w.-]*["\x27]?\s*[:=]|\b(?:' + '|'.join(_SCHEMES) + r')://)'
+    raw = search_files(root, selector, regex=True, include_hidden=include_hidden,
+                       max_bytes=max_bytes, max_matches=max_findings + 1,
+                       include=include, exclude_dirs=exclude_dirs)
+    rows, seen = [], set()
+    for match in raw['matches']:
+        location = (match['path'], match['line'])
+        if location in seen:
+            continue
+        seen.add(location)
+        discovered = inspect_text(match['text'], source=match['path'],
+                                  max_findings=max_findings + 1)['findings']
+        for item in discovered:
+            item['line'] = match['line']
+            if len(rows) == max_findings:
+                return {'findings': rows, 'skipped': raw['skipped'],
+                        'errors': raw['errors'], 'truncated': True,
+                        'truncation_reason': 'finding_limit'}
+            rows.append(item)
+    return {'findings': rows, 'skipped': raw['skipped'], 'errors': raw['errors'],
+            'truncated': raw['truncated'],
+            'truncation_reason': 'candidate_limit' if raw['truncated'] else None}
+
 def _cvss_roundup(value: Decimal) -> Decimal:
     """FIRST Roundup: smallest one-decimal value >= input (Decimal, not binary float)."""
     return value.quantize(Decimal("0.1"), rounding=ROUND_CEILING)
