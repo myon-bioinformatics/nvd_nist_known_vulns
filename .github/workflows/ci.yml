@@ -101,6 +101,8 @@ jobs:
           python-version: "${{ matrix.python-version }}"
           activate-environment: true
           enable-cache: true
+          # Own cache key: resolve-vendor installs nothing but shared this key, so the PyYAML built for 3.15 was never saved.
+          cache-suffix: test
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
