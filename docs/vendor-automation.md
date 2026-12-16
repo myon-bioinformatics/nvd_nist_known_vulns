@@ -6,9 +6,14 @@ offline local tests; application runtime dependencies are unchanged. Git
 attributes retain upstream bytes on Windows and Unix.
 
 CI resolves the allowlist once in a `resolve-vendor` job. That job uploads the
-lock plus exact vendor bytes as `vendor-snapshot`; every OS/Python job downloads
-that same snapshot, verifies it offline, then tests it. Upstream changes during
-the matrix cannot select different source commits.
+lock plus exact vendor bytes as `vendor-snapshot`; every Linux `test` job (each
+Python version) downloads that same snapshot, verifies it offline, then tests
+it. Upstream changes during the matrix cannot select different source commits.
+The `Locked development` OS jobs (`portability`) do not wait for
+`resolve-vendor` or download the snapshot: they test the checked-in vendor
+copies of the same commit without Node, so the Node parity tests skip there. A
+failure seen only in those jobs is therefore about the OS or the checked-in
+bytes, not about the snapshot.
 
 CI uses the shared stdlib tool from the parent repository's main branch.
 The `recreate` command checks the baseline copies, fetches every locked
