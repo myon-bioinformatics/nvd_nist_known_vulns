@@ -175,7 +175,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15-intel, macos-latest]
+        # Keep both macOS architectures on the existing daily full run.
+        os: ${{ fromJSON(github.event_name == 'schedule' && github.event.schedule == '30 19 * * *' && '["windows-latest","macos-15-intel","macos-latest"]' || '["windows-latest"]') }}
     defaults:
       run:
         shell: bash
@@ -215,7 +216,7 @@ jobs:
     with:
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.event.pull_request.head.sha || github.sha }}
-      expected-reports: ${{ needs.portability.result == 'skipped' && '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml"]' || '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml","junit-portability-windows-latest/portability-windows-latest.xml","junit-portability-macos-15-intel/portability-macos-15-intel.xml","junit-portability-macos-latest/portability-macos-latest.xml"]' }}
+      expected-reports: ${{ needs.portability.result == 'skipped' && '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml"]' || (github.event_name == 'schedule' && github.event.schedule == '30 19 * * *') && '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml","junit-portability-windows-latest/portability-windows-latest.xml","junit-portability-macos-15-intel/portability-macos-15-intel.xml","junit-portability-macos-latest/portability-macos-latest.xml"]' || '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml","junit-portability-windows-latest/portability-windows-latest.xml"]' }}
       artifact-pattern: "junit-*"
       output-artifact: "failure-identity"
 
