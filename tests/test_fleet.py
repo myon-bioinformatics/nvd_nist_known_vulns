@@ -6,6 +6,7 @@ The unittest classes also support focused local checks; plain functions need pyt
 from pathlib import Path
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -181,8 +182,21 @@ def test_supported_runtime_versions_keep_existing_os_coverage():
     assert jobs['test']['strategy']['matrix']['python-version'] == ['3.12', '3.15']
     runtime = jobs['portability']
     assert runtime['runs-on'] == '${{ matrix.os }}'
-    assert runtime['strategy']['matrix'] == {
-        'os': ['windows-latest', 'macos-15-intel', 'macos-latest']}
+    selection = runtime['strategy']['matrix']['os']
+    assert selection == (
+        "${{ fromJSON(github.event_name == 'schedule' && github.event.schedule == '30 19 * * *' "
+        "&& '[\"windows-latest\",\"macos-15-intel\",\"macos-latest\"]' || '[\"windows-latest\"]') }}"
+    )
+    scheduled_os, push_os = map(json.loads, re.findall(r"'(\[.*?\])'", selection))
+    assert scheduled_os == ['windows-latest', 'macos-15-intel', 'macos-latest']
+    assert push_os == ['windows-latest']
+    report_selection = jobs['failure-identity']['with']['expected-reports']
+    assert "needs.portability.result == 'skipped'" in report_selection
+    assert "github.event_name == 'schedule' && github.event.schedule == '30 19 * * *'" in report_selection
+    skipped, scheduled_reports, push_reports = map(json.loads, re.findall(r"'(\[.*?\])'", report_selection))
+    assert skipped == ['junit-py3.12/pytest-3.12.xml', 'junit-py3.15/pytest-3.15.xml']
+    for platforms, reports in ((scheduled_os, scheduled_reports), (push_os, push_reports)):
+        assert reports == skipped + [f'junit-portability-{os}/portability-{os}.xml' for os in platforms]
     setup, = [step for step in runtime['steps']
               if step.get('uses', '').startswith('astral-sh/setup-uv@')]
     assert setup['with']['python-version'] == '3.15'
