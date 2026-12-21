@@ -2,6 +2,8 @@
 
 📘 [利用ガイド / Usage guide](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/) (GitHub Pages)
 
+[Performance evidence](#group-cve-ids-once-for-completion-count-validation)
+
 <p align="center">
   <img src="https://myon-bioinformatics.github.io/nvd_nist_known_vulns/icon.png" alt="nvd_nist_known_vulns icon" width="160" />
 </p>
@@ -352,3 +354,40 @@ from the test and portability jobs are required by the identity collector.
 See [standard-library discovery commands](docs/unittest-discovery.md) for
 validated `python -S -m unittest discover` recipes, filename/name filtering,
 and the boundary with the full pytest suite.
+
+## Group CVE IDs once for completion-count validation
+
+`select_cpe_records` groups distinct CVE IDs by requested CPE after completion
+receipts have been validated. It avoids rescanning every row for each requested
+CPE and reuses the grouped sets for the final ID union. Missing, conflicting and
+count-mismatch evidence still prevents a measured result. Filtered query rows
+remain excluded. The current `/2` contract also validates every input row before
+selection. The timing record below predates that validation and describes the
+original indexing change, not current end-to-end performance.
+
+```sh
+uv run pytest -q
+python -S -m scripts.benchmark_cpe_count_index
+```
+
+The regression test covers multiple CPEs, duplicate/shared CVE IDs, iterator input and an
+individual completion-count mismatch.
+
+Synthetic 100 requested CPEs / 10100 rows, CPython 3.12.14/Linux, one warmup plus
+three alternating samples: median 84.124 → 3.300 ms. Complete result equality is
+checked against the pinned git baseline; raw samples in the TOON below.
+This stresses batch selection, not fetching or normal single-CPE latency. Grouped
+sets add memory (not measured); no build/CI/total-memory improvement is claimed.
+
+~~~toon performance-evidence
+python: "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]"
+baseline_sha: 36e14ad11301e7b49421eec2bee58c46136cebdc
+cpes: 100
+rows: 10100
+samples_ns:
+  baseline[3]: 87017729,84123711,83861806
+  indexed[3]: 3271398,3299811,3827335
+median_ns:
+  baseline: 84123711
+  indexed: 3299811
+~~~
