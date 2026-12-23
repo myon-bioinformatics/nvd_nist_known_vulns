@@ -175,6 +175,70 @@ def test_public_vendor_ci_locked_without_repository_writes():
     assert 'pythonpath = ["."]' in project
 
 
+def _assert_sentinel_gate(job):
+    # 🐺 Err-o-RoadRunner watches each version's one suite run; 🎭 NagoyAction gates the declared propositions on its observation.
+    deps, facts = ".test-deps/sentinel", "reports/sentinel/sentinel-facts.json"
+    junit = "reports/pytest-${{ matrix.python-version }}.xml"
+    suite = ("uv run --locked pytest tests -p vendor.xprobe_pytest --xprobe-jsonl=reports/pytest-events.jsonl"
+             f" --xprobe-repository=myon-bioinformatics/nvd_nist_known_vulns --junitxml={junit}")
+    observed = "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}"
+    steps = job.split("\n      - ")
+    run = next(i for i, step in enumerate(steps) if "          " + suite in step.splitlines())
+    folded = lambda step: " ".join(line.strip() for line in step.split("        run: >-\n", 1)[1].splitlines() if line.startswith("          "))
+    assert folded(steps[run]) == (  # default --exit-mode child: the step's exit code is pytest's
+        f"python -S {deps}/erroroadrunner/erroroadrunner.py run --timeout 120 --summary"
+        f" --junit {junit} --report-json reports/sentinel/sentinel.json --facts-json {facts}"
+        ' --require "finishes=timed_out == false" --require "not_hung=hung == false"'
+        f' --expect "keeps_talking=longest_silence_seconds < 60" -- {suite}')
+    gate, keep = steps[run + 1], steps[run + 2]
+    assert observed in gate.splitlines() and "continue-on-error" not in gate
+    assert folded(gate) == (
+        f"python -S {deps}/nagoyaction/nagoyaction.py role-report {facts} --observation run={facts}"
+        ' --scope "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python-version }}"'
+        f" --onto-source {deps}/onto/onto.py --pyth-source {deps}/pythdragoras/pythlib/conditions.py"
+        f" --saka-source {deps}/sakanalytics/sakalib/metrics.py --report reports/sentinel/role-report.json")
+    # Not junit-*: the collector's expected reports and artifact pattern stay exact.
+    for expected in ("uses: actions/upload-artifact@", observed.strip(), "          name: sentinel-py${{ matrix.python-version }}",
+                     "          path: reports/sentinel/", "          if-no-files-found: error", "          retention-days: 14"):
+        assert expected in keep
+    later = "\n      - ".join(steps[run + 3:])
+    assert "name: junit-py${{ matrix.python-version }}\n          path: " + junit in later
+    providers = {}
+    for step in steps[:run]:
+        if f"          path: {deps}/" in step:
+            providers[step.split("          repository: ", 1)[1].splitlines()[0]] = step
+    assert sorted(providers) == [f"myon-bioinformatics/{name}" for name in (
+        "Err-o-RoadRunner", "NagoyAction", "ONTO", "PythDRagoras", "SakAnalytics")]
+    for step in providers.values():  # 🔁 own sources follow main; only the files the two commands load
+        for expected in ("          ref: main", "          sparse-checkout: |", "          sparse-checkout-cone-mode: false",
+                         "          persist-credentials: false"):
+            assert expected in step.splitlines()
+
+
+def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job():
+    import pytest
+
+    job = fleet.workflow_job(ROOT, "test", "ci.yml")
+    _assert_sentinel_gate(job)
+    assert ".test-deps/" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "timeout-minutes: 30" in job
+    assert 'artifact-pattern: "junit-*"' in fleet.workflow_job(ROOT, "failure-identity", "ci.yml")
+    gate_if = ("      - name: Gate the suite observation on its declared propositions\n"
+               "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}")
+    for old, new in (
+            (' --require "not_hung=hung == false"', ""),
+            ("run --timeout 120 --summary", "run --timeout 120 --summary --exit-mode signal"),
+            (gate_if, gate_if + "\n        continue-on-error: true"),
+            ("--observation run=reports/sentinel/sentinel-facts.json", "--observation run=reports/other.json"),
+            ("name: sentinel-py${{ matrix.python-version }}", "name: junit-sentinel-py${{ matrix.python-version }}"),
+            ("--junitxml=reports/pytest-${{ matrix.python-version }}.xml\n", "--junitxml=reports/pytest-${{ matrix.python-version }}.xml || true\n"),
+            ("repository: myon-bioinformatics/PythDRagoras\n          ref: main", "repository: myon-bioinformatics/PythDRagoras\n          ref: v1")):
+        mutated = job.replace(old, new)
+        assert mutated != job, old
+        with pytest.raises((AssertionError, StopIteration)):
+            _assert_sentinel_gate(mutated)
+
+
 def test_supported_runtime_versions_keep_existing_os_coverage():
     import yaml
     workflow = yaml.load((ROOT / '.github/workflows/ci.yml').read_text(), Loader=yaml.BaseLoader)

@@ -1,4 +1,5 @@
 .vendor-sync-tools/
+.test-deps/
 __pycache__/
 *.py[cod]
 .pytest_cache/
