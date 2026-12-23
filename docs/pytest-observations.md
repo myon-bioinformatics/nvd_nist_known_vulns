@@ -27,7 +27,8 @@ The pytest exit status is preserved. Serial pytest only; xdist is not supported.
 a hang is stopped at 120 s instead of the 30-minute job limit, with what it was waiting on kept, and the exit status
 stays pytest's. 🎭 The next step gates the declared propositions (`finishes`, `not_hung`; `keeps_talking` is reported
 only) with NagoyAction's `role-report`, judged by PythDRagoras. Facts and the role report are the `sentinel-py<version>`
-artifact; a null fact means unknown, not passed.
+artifact; a null fact means unknown, not passed. The providers are fetched and the gate and artifact are run by the
+parent's shared action `myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main` (`stage: fetch` / `gate`).
 
 Repository identity is explicit. Commit SHA stays null until supplied from the
 canonical metadata producer; GitHub's environment SHA is not substituted.

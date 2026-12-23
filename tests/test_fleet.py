@@ -190,29 +190,22 @@ def _assert_sentinel_gate(job):
         f" --junit {junit} --report-json reports/sentinel/sentinel.json --facts-json {facts}"
         ' --require "finishes=timed_out == false" --require "not_hung=hung == false"'
         f' --expect "keeps_talking=longest_silence_seconds < 60" -- {suite}')
-    gate, keep = steps[run + 1], steps[run + 2]
-    assert observed in gate.splitlines() and "continue-on-error" not in gate
-    assert folded(gate) == (
-        f"python -S {deps}/nagoyaction/nagoyaction.py role-report {facts} --observation run={facts}"
-        ' --scope "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python-version }}"'
-        f" --onto-source {deps}/onto/onto.py --pyth-source {deps}/pythdragoras/pythlib/conditions.py"
-        f" --saka-source {deps}/sakanalytics/sakalib/metrics.py --report reports/sentinel/role-report.json")
-    # Not junit-*: the collector's expected reports and artifact pattern stay exact.
-    for expected in ("uses: actions/upload-artifact@", observed.strip(), "          name: sentinel-py${{ matrix.python-version }}",
-                     "          path: reports/sentinel/", "          if-no-files-found: error", "          retention-days: 14"):
-        assert expected in keep
-    later = "\n      - ".join(steps[run + 3:])
+    # 🧩 The parent's shared action fetches the five providers from main, runs role-report and keeps the observation
+    # (its contents are pinned by the parent's tests); here: where it is called, with which inputs, under which condition.
+    shared = "        uses: myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main"
+    declared = lambda step: [line for line in step.splitlines() if line.strip() and not line.startswith("      #")]
+    fetch = ["name: Fetch the sentinel and its gate providers", shared,
+             "        with:", "          stage: fetch", f"          path: {deps}"]
+    assert [declared(step) for step in steps[:run] if shared in step] == [fetch]  # once, unconditional, before the wrapped suite
+    assert declared(steps[run + 1]) == [  # no continue-on-error: a failed proposition fails the job
+        "name: Gate and preserve the suite observation", observed, shared,
+        "        with:", "          stage: gate", f"          path: {deps}", "          observation: reports/sentinel",
+        "          scope: ${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python-version }}",
+        # Not junit-*: the collector's expected reports and artifact pattern stay exact.
+        "          artifact: sentinel-py${{ matrix.python-version }}"]
+    assert job.count(shared) == 2 and f"path: {deps}/" not in job  # no provider is fetched beside the shared action
+    later = "\n      - ".join(steps[run + 2:])
     assert "name: junit-py${{ matrix.python-version }}\n          path: " + junit in later
-    providers = {}
-    for step in steps[:run]:
-        if f"          path: {deps}/" in step:
-            providers[step.split("          repository: ", 1)[1].splitlines()[0]] = step
-    assert sorted(providers) == [f"myon-bioinformatics/{name}" for name in (
-        "Err-o-RoadRunner", "NagoyAction", "ONTO", "PythDRagoras", "SakAnalytics")]
-    for step in providers.values():  # 🔁 own sources follow main; only the files the two commands load
-        for expected in ("          ref: main", "          sparse-checkout: |", "          sparse-checkout-cone-mode: false",
-                         "          persist-credentials: false"):
-            assert expected in step.splitlines()
 
 
 def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job():
@@ -223,16 +216,23 @@ def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job():
     assert ".test-deps/" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert "timeout-minutes: 30" in job
     assert 'artifact-pattern: "junit-*"' in fleet.workflow_job(ROOT, "failure-identity", "ci.yml")
-    gate_if = ("      - name: Gate the suite observation on its declared propositions\n"
+    gate_if = ("      - name: Gate and preserve the suite observation\n"
                "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}")
+    fetch = "          stage: fetch\n          path: .test-deps/sentinel\n"
     for old, new in (
             (' --require "not_hung=hung == false"', ""),
             ("run --timeout 120 --summary", "run --timeout 120 --summary --exit-mode signal"),
             (gate_if, gate_if + "\n        continue-on-error: true"),
-            ("--observation run=reports/sentinel/sentinel-facts.json", "--observation run=reports/other.json"),
-            ("name: sentinel-py${{ matrix.python-version }}", "name: junit-sentinel-py${{ matrix.python-version }}"),
+            (gate_if, gate_if.replace("!cancelled() && ", "")),
+            ("observation: reports/sentinel\n", "observation: reports/other\n"),
+            ("artifact: sentinel-py${{ matrix.python-version }}", "artifact: junit-sentinel-py${{ matrix.python-version }}"),
+            ("/py${{ matrix.python-version }}\n          artifact:", "\n          artifact:"),
+            (fetch, "          stage: fetch\n          path: .test-deps/other\n"),
+            ("      - name: Fetch the sentinel and its gate providers\n", "      - name: Fetch the sentinel and its gate providers\n        if: runner.os == 'Linux'\n"),
+            (fetch, fetch.replace("stage: fetch", "stage: gate")),
             ("--junitxml=reports/pytest-${{ matrix.python-version }}.xml\n", "--junitxml=reports/pytest-${{ matrix.python-version }}.xml || true\n"),
-            ("repository: myon-bioinformatics/PythDRagoras\n          ref: main", "repository: myon-bioinformatics/PythDRagoras\n          ref: v1")):
+            ("actions/sentinel@main\n        with:\n          stage: gate", "actions/sentinel@v1\n        with:\n          stage: gate"),
+            ("actions/sentinel@main\n        with:\n          stage: fetch", "actions/sentinel@v1\n        with:\n          stage: fetch")):
         mutated = job.replace(old, new)
         assert mutated != job, old
         with pytest.raises((AssertionError, StopIteration)):
