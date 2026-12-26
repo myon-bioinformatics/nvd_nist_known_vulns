@@ -10,7 +10,7 @@ on failure. Success output stays JSONL for every format.
 """
 from __future__ import annotations
 
-import argparse, configparser, difflib, json, math, os, re, sys, tempfile, time
+import argparse, configparser, difflib, json, math, os, re, runpy, sys, tempfile, time
 from copy import deepcopy
 from datetime import datetime, timezone; from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP; from email.utils import parsedate_to_datetime; from http.client import HTTPException, IncompleteRead; from pathlib import Path; from typing import Any, Iterable; from urllib.error import HTTPError, URLError; from urllib.parse import urlencode; from urllib.request import Request, urlopen
 
@@ -925,13 +925,18 @@ def _build_parser() -> _AgentArgumentParser:
         prog="nvd_nist_known_vulns.py",
         description=(
             "Fetch known CVEs from the NVD CVE API 2.0 for CPE 2.3 names "
-            "and write nvd-cve-summary/2 JSONL."
+            "and write nvd-cve-summary/2 JSONL. --scan-config and --env-report are separate "
+            "offline modes: redacted local configuration observation, no NVD request."
         ),
         epilog=(
             "exit status:\n"
             "  0  success, including a CPE query that returns zero CVEs\n"
             "  1  the NVD request failed, or --output could not be published\n"
             "  2  usage or local input error (flags, config file, or CPE list)\n"
+            "\n"
+            "--scan-config / --env-report print one JSON report on stdout: 0 complete,\n"
+            "1 incomplete (errors, skipped files or truncation; the report is still printed),\n"
+            "2 unusable --xprobe-source or root. Values are never printed.\n"
             "\n"
             "--format json writes one nvd-cli-error/1 object to stderr on failure and\n"
             "omits progress lines. Success records stay JSONL on stdout or --output.\n"
@@ -1002,8 +1007,54 @@ def _build_parser() -> _AgentArgumentParser:
             "Blank values are rejected. The value is trimmed and uppercased."
         ),
     )
+    offline = parser.add_mutually_exclusive_group()
+    offline.add_argument(
+        "--scan-config",
+        metavar="ROOT",
+        help=(
+            "🔎 Offline: report configuration key names, headers and URL schemes under ROOT (a directory "
+            "or file) with their locations, never values. Needs --xprobe-source. CPE options are not read."
+        ),
+    )
+    offline.add_argument(
+        "--env-report",
+        action="store_true",
+        help="🔎 Offline: report recognized environment variable names and whether each is set, never values.",
+    )
+    parser.add_argument(
+        "--xprobe-source",
+        type=Path,
+        metavar="XPROBE_PY",
+        help="--scan-config: a reviewed xprobe.py; its search_files walks ROOT (no second file walker here).",
+    )
+    parser.add_argument(
+        "--include",
+        action="append",
+        metavar="GLOB",
+        help="--scan-config: filename glob; repeat for OR. Default: common configuration file names.",
+    )
     parser.suggest_on_error = True  # 🤔 argparse 3.14+: "maybe you meant" for --format / --cvss-v3-severity; older Pythons ignore it
     return parser
+
+
+def _observe_configuration(args: argparse.Namespace) -> int:
+    """The offline modes: one redacted JSON report on stdout; incomplete observations exit 1 with the report kept."""
+    if args.env_report:
+        print(json.dumps({"environment": inspect_environment(os.environ)}, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    if args.xprobe_source is None:
+        return _report_failure(args.format, "--scan-config needs --xprobe-source XPROBE_PY (its search_files walks ROOT)",
+                               EXIT_USAGE, error="usage")
+    try:
+        search_files = runpy.run_path(str(args.xprobe_source.resolve(strict=True)))["search_files"]
+        options = {} if args.include is None else {"include": tuple(args.include)}
+        report = scan_config(args.scan_config, search_files=search_files, **options)
+    except (OSError, ValueError, TypeError, KeyError, SyntaxError) as exc:
+        # The type only: a path or a source line in the message could be the sensitive part.
+        return _report_failure(args.format, f"configuration scan unavailable ({type(exc).__name__})", EXIT_USAGE,
+                               error=type(exc).__name__)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return EXIT_RUNTIME if report["errors"] or report["skipped"] or report["truncated"] else EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1014,6 +1065,8 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(tokens)
     except SystemExit as exc:
         return _status_code(exc.code)
+    if args.env_report or args.scan_config is not None:
+        return _observe_configuration(args)
     temp_path: Path | None = None
     stream: Any = sys.stdout
     try:

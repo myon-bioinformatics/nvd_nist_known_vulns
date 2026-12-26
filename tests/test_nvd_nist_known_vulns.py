@@ -8,7 +8,7 @@ CliProcessTests run the CLI with `python -S` to check the stdlib-only runtime.
 - query scope: filtered query receipts must never certify an unfiltered CPE measurement
 - CPE count index: CVE IDs are grouped once per requested CPE
 """
-import contextlib, difflib, io, json, sys, tempfile, unittest
+import contextlib, difflib, io, json, os, sys, tempfile, unittest
 from copy import deepcopy
 from email.message import Message
 from pathlib import Path
@@ -1235,6 +1235,58 @@ class SecurityConfigObservationTests(unittest.TestCase):
         self.assertEqual(incomplete["truncation_reason"], "candidate_limit")
         with self.assertRaises(ValueError):
             nvd.scan_config("fixture", search_files=search, max_findings=0)
+
+    def test_offline_cli_modes_report_without_values_or_requests(self):
+        fake = ("def search_files(root, pattern, **options):\n"
+                "    import json, pathlib\n"
+                "    return json.loads(pathlib.Path(root).read_text(encoding='utf-8'))\n")
+        raw = {"matches": [{"path": ".env", "line": 1, "text": "TOKEN=sentinel-secret"},
+                           {"path": "a.yaml", "line": 7, "text": "port: 8080"}],
+               "skipped": [], "errors": [], "truncated": False}
+
+        def run(*argv, env=None):
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(nvd, "fetch_cves", side_effect=AssertionError("no NVD request in offline modes")), \
+                    mock.patch.dict(os.environ, env or {}), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return nvd.main(list(argv)), out.getvalue(), err.getvalue()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source, root = Path(tmp) / "xprobe.py", Path(tmp) / "raw.json"
+            source.write_text(fake, encoding="utf-8")
+            root.write_text(json.dumps(raw), encoding="utf-8")
+            code, out, err = run("--scan-config", str(root), "--xprobe-source", str(source))
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual([(row["source"], row["key"]) for row in json.loads(out)["findings"]],
+                             [(".env", "TOKEN"), ("a.yaml", "port")])
+            self.assertNotIn("sentinel-secret", out)
+            # Incomplete evidence keeps its report and is not a clean exit.
+            for field, value in (("errors", [{"path": "bad.env", "reason": "PermissionError"}]),
+                                 ("skipped", [{"path": "b.env", "reason": "binary"}]), ("truncated", True)):
+                root.write_text(json.dumps({**raw, field: value}), encoding="utf-8")
+                code, out, err = run("--scan-config", str(root), "--xprobe-source", str(source))
+                self.assertEqual(code, 1, field)
+                self.assertEqual(json.loads(out)[field], value)
+            # No capability, no scan: exit 2, nothing on stdout, no path or source text in the message.
+            (Path(tmp) / "broken.py").write_text("sentinel-secret = (", encoding="utf-8")
+            (Path(tmp) / "empty.py").write_text("", encoding="utf-8")
+            for argv in (("--scan-config", str(root)),
+                         ("--scan-config", str(root), "--xprobe-source", str(Path(tmp) / "missing.py")),
+                         ("--scan-config", str(root), "--xprobe-source", str(Path(tmp) / "broken.py")),
+                         ("--scan-config", str(root), "--xprobe-source", str(Path(tmp) / "empty.py")),
+                         ("--scan-config", str(Path(tmp) / "missing.json"), "--xprobe-source", str(source))):
+                code, out, err = run(*argv)
+                self.assertEqual((code, out), (2, ""), argv)
+                self.assertNotIn("sentinel-secret", err)
+                self.assertNotIn(tmp, err)
+            code, out, err = run("--scan-config", str(root), "--format", "json")
+            self.assertEqual((code, json.loads(err)["schema"], json.loads(err)["exit_code"]), (2, "nvd-cli-error/1", 2))
+            code, out, err = run("--scan-config", str(root), "--env-report")
+            self.assertEqual((code, out), (2, ""))
+        code, out, err = run("--env-report", env={"NVD_DEMO_TOKEN": "sentinel-secret", "NVD_DEMO_EMPTY": ""})
+        self.assertEqual((code, err), (0, ""))
+        rows = {row["key"]: row for row in json.loads(out)["environment"]}
+        self.assertEqual((rows["NVD_DEMO_TOKEN"]["present"], rows["NVD_DEMO_EMPTY"]["present"]), (True, False))
+        self.assertNotIn("sentinel-secret", out)
 
 
 if __name__ == "__main__":
