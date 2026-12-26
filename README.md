@@ -108,6 +108,15 @@ The redacted configuration observation from [xprobe's pinned source](https://git
 - `inspect_environment(environ)` accepts an explicit mapping and reports presence, not values; it does not read the process environment itself.
 - `scan_config(root, search_files=xprobe.search_files)` uses the caller's existing generic file-search capability. It returns redacted findings with distinct errors, skips and truncation; it does not implement a second file walker or require xprobe for NVD operation.
 
+The same observation is available from the command line (moved here from xprobe's former `--scan-config` / `--env-report`, which xprobe retired in fb50ed7). Both modes are offline, print one JSON report on stdout and never print values:
+
+```sh
+python nvd_nist_known_vulns.py --scan-config . --xprobe-source /reviewed/xprobe.py --include '*.yaml'
+python nvd_nist_known_vulns.py --env-report
+```
+
+`--scan-config` exits 0 for a complete report, 1 when it is incomplete (errors, skipped files or truncation; the report is still printed) and 2 when `--xprobe-source` or the root cannot be used. `--xprobe-source` supplies `search_files`; this file still has no file walker of its own.
+
 These are heuristic observations, not a complete secret detector or proof of a vulnerability. Treat source names, key names and findings as potentially sensitive. A missing finding does not prove safety; review incomplete observations separately. No network requests are made by these functions. The existing NVD CLI and CVE evidence contract are unchanged.
 
 The provider-side acceptance and existing consumer migration are separate steps. The original xprobe APIs must not be removed until the replacement is verified and the consumer inventory has been checked.
