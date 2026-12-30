@@ -67,11 +67,11 @@
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "ref": "main",
-      "commit": "3387c52996e65bc8919a8f9015b790625b592f79",
+      "commit": "7e54e4706820ea51c261e76d0cf33007533d257f",
       "source": "templates/agents/nvd_nist_known_vulns.md",
       "destination": "AGENTS.md",
-      "blob_sha": "d12604807d9461b1d30c7f36e296c0c35c275220",
-      "sha256": "19b44c5ca5ab313fcd1798e88c8bf29709c5468b10667688c0abd750a1de2cc4"
+      "blob_sha": "948d02ea6b9b1dae5fe452356960a4df38ad7ffb",
+      "sha256": "50258c7adacb13d7dbee1a8d6afe3003d327b9d48de5f1c02f39bc9c9958a320"
     }
   ]
 }
