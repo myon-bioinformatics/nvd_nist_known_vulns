@@ -19,26 +19,25 @@ blocks[3]:
               output,"curl -fsSLO https://raw.githubusercontent.com/myon-bioinformatics/nvd_nist_known_vulns/main/nvd_nist_known_vulns.py\ncurl -fsSLO https://raw.githubusercontent.com/myon-bioinformatics/nvd_nist_known_vulns/main/config.ini"
           - type: section
             title: ▶️ 実行
-            blocks[4]:
-              - type: card
-                title: 🔎 CPE を指定して取得
-                text: "--cpe は繰り返せます。結果は標準出力に JSONL（nvd-cve-summary/2）。 下の製品名と版は検索例です。結果を読む前に対象製品と版が一致するかを確認し、検索条件と取得日を残します。該当行がなくても、その機器を安全と判定したことにはなりません。"
-                blocks[1]{type,text}:
-                  output,"$ python nvd_nist_known_vulns.py --cpe \"cpe:2.3:a:openssl:openssl:1.1.1c:*:*:*:*:*:*:*\""
-              - type: card
-                title: 📝 config.ini から
-                text: "--cpe を省くと config.ini の [cpeName] を読みます。"
-                blocks[1]{type,text}:
-                  output,$ python nvd_nist_known_vulns.py --silent --output result.jsonl
-              - type: card
-                title: 🚨 重大度で絞る
-                text: CVSS v3 の重大度（LOW / MEDIUM / HIGH / CRITICAL）で絞ります。
-                blocks[1]{type,text}:
-                  output,$ python nvd_nist_known_vulns.py --cvss-v3-severity CRITICAL
-              - type: card
-                title: ⏱️ 知っておくこと
-                text: API キーなしは 6 秒間隔、NVD_API_KEY があれば 0.6 秒間隔。終了コードは 0 成功 / 1 NVD・出力の失敗 / 2 使い方・入力の誤り。結果が自分の環境に当てはまるかは別途の確認が必要です。
-                blocks: []
+            blocks[1]:
+              - type: gallery
+                label: 実行の例
+                look: wide
+                items[4]:
+                  - title: 🔎 CPE を指定して取得
+                    note: "--cpe は繰り返せます。結果は標準出力に JSONL（nvd-cve-summary/2）。 下の製品名と版は検索例です。結果を読む前に対象製品と版が一致するかを確認し、検索条件と取得日を残します。該当行がなくても、その機器を安全と判定したことにはなりません。"
+                    blocks[1]{type,text}:
+                      output,"$ python nvd_nist_known_vulns.py --cpe \"cpe:2.3:a:openssl:openssl:1.1.1c:*:*:*:*:*:*:*\""
+                  - title: 📝 config.ini から
+                    note: "--cpe を省くと config.ini の [cpeName] を読みます。"
+                    blocks[1]{type,text}:
+                      output,$ python nvd_nist_known_vulns.py --silent --output result.jsonl
+                  - title: 🚨 重大度で絞る
+                    note: CVSS v3 の重大度（LOW / MEDIUM / HIGH / CRITICAL）で絞ります。
+                    blocks[1]{type,text}:
+                      output,$ python nvd_nist_known_vulns.py --cvss-v3-severity CRITICAL
+                  - title: ⏱️ 知っておくこと
+                    note: API キーなしは 6 秒間隔、NVD_API_KEY があれば 0.6 秒間隔。終了コードは 0 成功 / 1 NVD・出力の失敗 / 2 使い方・入力の誤り。結果が自分の環境に当てはまるかは別途の確認が必要です。
           - type: section
             title: 🐍 Python から呼ぶ
             blocks[1]{type,text}:
