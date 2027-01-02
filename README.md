@@ -360,7 +360,7 @@ from the test and portability jobs are required by the identity collector.
 
 ## Focused test discovery
 
-See [standard-library discovery commands](docs/unittest-discovery.md) for
+See [standard-library discovery commands](docs/pytest-observations.md#focused-standard-library-test-discovery) for
 validated `python -S -m unittest discover` recipes, filename/name filtering,
 and the boundary with the full pytest suite.
 
