@@ -10,6 +10,16 @@
 
 [Icon](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/icon.png) · [Favicon](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/favicon.png)
 
+## Project artwork
+
+Artwork provenance: [docs/brand/manifest.toon](docs/brand/manifest.toon).
+
+`icon.png` is cropped directly from the user-supplied project artwork sheet (2026-10-23), with its colors and light background preserved. `favicon.png` is `icon.png` resampled to 64x64 px (a multiple of 8) with the same background colour (#fafafa); it is not a redrawn or AI-generated replacement.
+
+The root README previews the project icon and links to both PNG assets. A README cannot change GitHub’s browser-tab favicon.
+
+♻️ The images themselves now live in [CaChereCyCle](https://github.com/myon-bioinformatics/CaChereCyCle) as `nvd_nist_known_vulns.icon` / `nvd_nist_known_vulns.favicon` (the same bytes; the sha256 here still match), and Pages publishes them as [`icon.png`](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/icon.png) / [`favicon.png`](https://myon-bioinformatics.github.io/nvd_nist_known_vulns/favicon.png).
+
 **Python support:** Python 3.12+, declared in `pyproject.toml`; CI tests Python 3.12 and 3.15.
 ✅ 3.12 confirmed by SHA comparison / 🧪 built and tested on the newest 3.x / ⭐ recommended: the newest 3.x.
 Single-file, Python-standard-library client for the NVD CVE API 2.0. It fetches vulnerabilities for CPE 2.3 names and emits deterministic JSON Lines suitable for CLI use, CI, offline processing, and cross-repository adapters.

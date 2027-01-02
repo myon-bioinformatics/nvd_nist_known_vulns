@@ -396,3 +396,18 @@ def test_actionlint_is_consolidated_in_ci():
     assert "needs.portability.result == 'skipped'" in collector
     assert '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml"]' in collector
     assert '["junit-py3.12/pytest-3.12.xml","junit-py3.15/pytest-3.15.xml","junit-portability-windows-latest/portability-windows-latest.xml","junit-portability-macos-15-intel/portability-macos-15-intel.xml","junit-portability-macos-latest/portability-macos-latest.xml"]' in collector
+
+
+def test_artwork_provenance_has_one_document():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert not (ROOT / 'docs/brand/README.md').exists()
+    for text in (
+        'user-supplied project artwork sheet (2026-10-23)',
+        '64x64 px',
+        '#fafafa',
+        'not a redrawn or AI-generated replacement',
+        'nvd_nist_known_vulns.icon',
+        'nvd_nist_known_vulns.favicon',
+        '[docs/brand/manifest.toon](docs/brand/manifest.toon)',
+    ):
+        assert text in readme
